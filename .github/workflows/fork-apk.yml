@@ -6,12 +6,12 @@ name: fork-apk
 
 on:
   push:
-    branches: [crash4]
+    branches: [crash4, crash4-v2]
   workflow_dispatch:
     inputs:
       games:
-        description: 'Title IDs in the APK, comma-separated (each needs dm/games/<id>)'
-        default: '010073401175E000'
+        description: 'Title IDs in the APK, comma-separated (each needs dm/games/<id>); empty: every game of the release (gradle.properties nxGames) and Crash Bandicoot 4'
+        default: ''
       suffix:
         description: 'Application id suffix (lower-case letters and digits)'
         default: 'crash'
@@ -28,14 +28,32 @@ defaults:
     shell: bash
 
 env:
-  GAMES: ${{ inputs.games || '010073401175E000' }}
+  GAMES_IN: ${{ inputs.games || '' }}
   SUFFIX: ${{ inputs.suffix || 'crash' }}
   NDK_VERSION: 28.2.13676358
   W: ${{ github.workspace }}/../fork-apk-work   # the stage's downloads and build files, outside the repository
 
 jobs:
+  host-tests:
+    # the host's unit tests need Apple's or Android's arm64 (dm/plat/plat.h): a GitHub-hosted Apple silicon runner
+    name: Host unit tests (Crash Bandicoot 4's profile)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: t_fpslock and t_heap_size
+        run: |
+          set -euo pipefail
+          make -C dm/host/tests GAME=010073401175E000 build/t_fpslock build/t_heap_size
+          dm/host/tests/build/t_fpslock
+          dm/host/tests/build/t_heap_size
+          echo "host tests passed"
+
   apk:
     name: Peanuts Native APK
+    needs: host-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     steps:
@@ -65,13 +83,19 @@ jobs:
           "$SDKM" "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION" "cmake;3.22.1" > /dev/null
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"; echo "ANDROID_NDK_HOME=$SDK/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           echo "sdk.dir=$SDK" > android/app/local.properties
+      - name: Games
+        run: |
+          set -euo pipefail
+          if [ -n "$GAMES_IN" ]; then G="$GAMES_IN"; else G="$(sed -n 's/^nxGames=//p' android/app/gradle.properties),010073401175E000"; fi
+          G="$(echo "$G" | tr ',' '\n' | awk 'NF && !seen[$0]++' | paste -sd, -)"
+          echo "GAMES=$G" >> "$GITHUB_ENV"; echo "$(echo "$G" | tr ',' '\n' | wc -l) games"
       - name: Versions
         run: |
           python3 --version; dotnet --version; java -version 2>&1 | head -1; cmake --version | head -1; zsh --version; ls "$ANDROID_NDK_HOME" | head -3
       - name: Checks (the profiles, the Unreal pak reader, the docs index)
         run: |
           set -euo pipefail
-          sh peanuts/scripts/check-profiles.sh $(echo "$GAMES" | tr ',' ' ')
+          sh peanuts/scripts/check-profiles.sh 010073401175E000
           python3 dm/tools/tests/test_uepak_v9.py
           python3 dm/tools/tests/test_ue_cvar.py
       - name: On-device packer stage (CPython, Capstone, lz4, the translator, SPIRV-Tools)
@@ -114,7 +138,7 @@ jobs:
           {
             echo "Peanuts Native test build from \`${GITHUB_SHA::12}\` (branch \`$GITHUB_REF_NAME\`)."
             echo
-            echo "- Games in this APK: \`$GAMES\`"
+            echo "- Games in this APK: $(echo "$GAMES" | tr ',' '\n' | wc -l), the release's and Crash Bandicoot 4 (\`010073401175E000\`)"
             echo "- Application id: \`dev.nxnative.android.peanuts.$SUFFIX\` (installs beside the release app; its settings, keys and firmware are its own)"
             echo "- Signed with the fork's public debug key. Contains no game file, key or firmware."
           } > "$RUNNER_TEMP/notes.md"

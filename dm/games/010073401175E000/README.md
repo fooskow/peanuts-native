@@ -4,7 +4,7 @@
 
 Update 1.2 (v131072). SDK 10.4.0. Toys for Bob, Unreal Engine 4.25 (project name `Lava`) with NVN graphics and Wwise sound. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`.
 
-**Status (current): provisional profile, not run on a device from this profile yet.** The tools ran on the game's files on Linux: the survey, the shader split (50,618 shaders) and the rewrite of the three modules, with no `[RED]` line. The shader translation, the pack and a run on a phone are open. The same build was played on an AYN Thor Max (Adreno 740, Turnip) from an nx2android port, which uses the same host family, so the game is known to boot and play natively.
+**Status (current): plays on an AYN Thor Max (Turnip) from this profile (fork build 5); the handheld default and the thermal cap are not measured yet.** The tools ran on the game's files on Linux: the survey, the shader split (50,618 shaders) and the rewrite of the three modules, with no `[RED]` line. The shader translation, the pack and a run on a phone are open. The same build was played on an AYN Thor Max (Adreno 740, Turnip) from an nx2android port, which uses the same host family, so the game is known to boot and play natively.
 
 ## Builds
 
@@ -56,7 +56,13 @@ The game runs at 30 fps on the Switch with dynamic resolution. `fps_target 60` m
 
 The Vulkan replay holds a floor under the GPU clock; on Turnip it goes through the kernel driver, and at its default (`DM_VK_GPU_FLOOR` 100) every frame's work runs at the highest clock, whatever the frame needs ([the floor's code and notes](../../gfx/vk_android/vka_dev.c)). The profile offers **Adaptive GPU clock** (Game settings > Game options, `DM_VK_GPU_FLOOR_AUTO`, live) and recommends it on for every phone (`recommend any`): the floor then rises in steps when a frame's span comes within 2 ms of the 16.7 ms period and falls when it stays 5 ms below it, so a frame with time to spare runs on the driver's own clock.
 
-Not measured on this game yet: the clock, the temperature and the frame times with it on and off (open, below). If frames drop with it on, turn it off for this game; the Frame rate cap's 30 (the in-game panel) halves the GPU work instead.
+The profile also sets `thermal_cap 1` (upstream's thermal cap, [the keys](../README.md)): while Android reports a severe thermal status or worse, the 60 fps limit holds 30, and 60 returns 30 s after the status is moderate or below. The in-game panel and the stats page say so while it holds.
+
+A build of this profile with Adaptive GPU clock already recommended (fork build 5, on the Peanuts base before 0.1.9) still played on an AYN Thor Max at about 60 °C, warm enough to start its fans. The likely cause, not measured: the launcher starts every game docked on a handheld (`ScreenMode`), so Unreal renders for a 1080p output, and its dynamic resolution raises the resolution until the frame fills the budget, so each frame's span stays near the period and the adaptive floor keeps the top clock.
+
+So the launcher now starts this game **Handheld** (`ScreenMode.PREFER_HANDHELD`, the player can still pick Docked in Game settings and the in-game panel): the game renders for 720p, about half the pixels of 1080p, as it does in the Switch's handheld mode, and the frame leaves room under the period for the adaptive floor to fall.
+
+Not measured yet with these: the clock, the temperature and the frame times (open, below). If frames drop with Adaptive GPU clock on, turn it off for this game. The Frame rate cap (the in-game panel) also cuts the work: 40 on a 120 Hz screen (three refreshes a frame, a third less work than 60), 30 for the least.
 
 ## Found on this game
 
@@ -67,6 +73,6 @@ Not measured on this game yet: the clock, the temperature and the frame times wi
 
 - Not packed or run from this profile: the shader translation of the 50,618 shaders, the pipeline list (`pso_manifest.tsv` is empty) and a run on the system driver and on Turnip.
 - The memory layout is the guess. With the allocator cut and the node area cut, the compact layout of the other Unreal 4 profiles (`mem_reserve 0xF0000000`, `mem_alias 0xC8000000`: [DRAGON QUEST III HD-2D Remake](../01003E601E324000/README.md)) may hold it; how far the engine region is mapped has not been measured.
-- Adaptive GPU clock (Power): temperature, GPU clock and frame times on the AYN Thor Max with it on and off, on Turnip and the system driver.
+- Power: temperature, GPU clock and frame times on the AYN Thor Max, handheld against docked and Adaptive GPU clock on against off, on Turnip and the system driver.
 - NVN keys other Unreal profiles set (`depth_mode`, `tex_dyn_slots`) are not checked for this game.
 - Slot 19 of FMallocBinned3's vtable matches the 4.26 / 4.27 layout; the other slots of 4.25's vtable were not compared one by one.

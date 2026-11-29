@@ -46,6 +46,18 @@ coordinator's instruction I did not add a marker to it. Package D (adding `--che
 `is_peanuts_owned`) should list `dm/gfx/tools/split_pool.py` (and `dm/gfx/tools/ue_ondevice.py`,
 already correctly excluded by file-ownership, not by path) as Peanuts-owned exclusions.
 
+## Fork (fooskow/peanuts-native): Crash Bandicoot 4
+
+| Change | Marked | Upstream candidate |
+|---|---|---|
+| `dm/games/010073401175E000/` (`game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be |
+| `dm/gfx/tools/uepak.py` pak version 9 (`V9`, `index_frozen`, `frozen_index`, `v9_shared`, the footer, `Pak` and `inline_shaders` branches) + `shader_split.py` `ue_legacy_jobs` + `dm/tools/tests/test_uepak_v9.py` | marked | **yes**: reads Unreal Engine 4.25 paks, frozen index or not |
+| `dm/tools/ue_cvar.py` `NAMES` + `dm/host/hle_fpslock.c` `ue_rows` / `UE_ROWS` + `dm/host/tests/t_fpslock.c` case 23 | marked | **yes**: `r.DynamicRes.FrameTimeBudget` follows the frame rate cap in any Unreal main that registers it |
+| `android/app/src/main/java/dev/nxnative/android/ScreenMode.java` `PREFER_HANDHELD`, `NOTES` (Crash Bandicoot 4) | marked | could be, once measured |
+| `android/app/build.gradle` `nxIdSuffix`, `nxDebugStore`; `peanuts/fork/debug.keystore`; `.github/workflows/fork-apk.yml` | marked | no: the fork's build |
+| `android/app/src/main/java/dev/peanuts/ui/LibrarySettings.java` `showFirmwareError` | marked | maybe: the whole import error in a dialog |
+| `docs/reference/shaders.md`, `docs/reference/frame-rate.md` (one entry each) + `docs/agents/symptoms.md` | marked | with the code above |
+
 ## Shader-chain exceptions (not edited, by instruction)
 
 These files' bytes feed `DMSH_VK_CHAIN` (`dm/gfx/tools/dmsh_chain.py` FILES list) or

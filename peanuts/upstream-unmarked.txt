@@ -424,3 +424,10 @@ dm/games/01004BC0166CC000/shader_pairs.tsv	Generated vertex and pixel key pairs.
 dm/games/01004BC0166CC000/pso_pairs.tsv	Generated supplemental pipeline key pairs.
 dm/games/01004BC0166CC000/pso_manifest.tsv	Generated pipeline seed list.
 dm/games/01004BC0166CC000/bf_want.tsv	Generated shader auxiliary table.
+dm/games/010073401175E000/shader_map.tsv	Crash Bandicoot 4: It's About Time's generated table (shader_split.py / dmsh_build.py), new in this fork (fooskow/peanuts-native); a marker comment would change the profile's shader inputs digest
+dm/games/010073401175E000/shader_map.tsv.conflicts.tsv	Crash Bandicoot 4: It's About Time's generated table (shader_split.py / dmsh_build.py), new in this fork (fooskow/peanuts-native); a marker comment would change the profile's shader inputs digest
+dm/games/010073401175E000/shader_facts.tsv	Crash Bandicoot 4: It's About Time's generated table (shader_split.py / dmsh_build.py), new in this fork (fooskow/peanuts-native); a marker comment would change the profile's shader inputs digest
+dm/games/010073401175E000/shader_pairs.tsv	Crash Bandicoot 4: It's About Time's generated table (shader_split.py / dmsh_build.py), new in this fork (fooskow/peanuts-native); a marker comment would change the profile's shader inputs digest
+dm/games/010073401175E000/pso_pairs.tsv	Crash Bandicoot 4: It's About Time's generated table (shader_split.py / dmsh_build.py), new in this fork (fooskow/peanuts-native); a marker comment would change the profile's shader inputs digest
+dm/games/010073401175E000/pso_manifest.tsv	Crash Bandicoot 4: It's About Time's generated table (shader_split.py / dmsh_build.py), new in this fork (fooskow/peanuts-native); a marker comment would change the profile's shader inputs digest
+dm/games/010073401175E000/bf_want.tsv	Crash Bandicoot 4: It's About Time's generated table (shader_split.py / dmsh_build.py), new in this fork (fooskow/peanuts-native); a marker comment would change the profile's shader inputs digest
