@@ -133,6 +133,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [One Piece Pirate Warriors 4](01008FE00E2F6000/README.md) | `01008FE00E2F6000` | 1.0.0, 1.8.7 | 8.3.2 | Unknown | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [LEGO MARVEL Super Heroes](01006F600FFC8000/README.md) | `01006F600FFC8000` | 1.0.1 | 9.3.1 | TT Games' engine (Nu2), Havok | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Crash Bandicoot 4: It's About Time](010073401175E000/README.md) | `010073401175E000` | 1.2 | 10.4.0 | Unreal Engine 4.25 | NVN <!-- PEANUTS: Peanuts-only profile --> |
+| [Crash Bandicoot N. Sane Trilogy](0100D1B006744000/README.md) | `0100D1B006744000` | 1.0.0 (base) | 3.5.3 | Vicarious Visions' Alchemy | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Luigi's Mansion 3](0100DCA0064A6000/README.md) | `0100DCA0064A6000` | 1.4.0 | 7.3.2 | Next Level Games' engine | NVN |
 | [Mario Kart 8 Deluxe](0100152000022000/README.md) | `0100152000022000` | 4.0.0, 4.0.1 | 4.4.0 | Nintendo (sead / agl / gsys, NintendoWare, Pia) | NVN |
 | [Mario Kart World](0400C3F00006E000/README.md) | `0400C3F00006E000` | 1.8.0 (Switch 2; plays on Android) | 21.4.0 (Ounce) | Nintendo EPD (sead / agl / gsys) | NVN2 |

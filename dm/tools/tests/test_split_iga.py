@@ -84,8 +84,10 @@ class Iga(unittest.TestCase):
     def test_other_files_and_versions(self):
         self.assertIsNone(ss.iga_entries(io.BytesIO(b'PAK\0' + bytes(0x40))))
         self.assertIsNone(ss.iga_entries(io.BytesIO(ss.IGA)))
-        with self.assertRaises(SystemExit) as e: ss.iga_entries(io.BytesIO(archive([('a', b'x', 'c')], version=12)))
-        self.assertIn('version 12', str(e.exception.code))
+        with self.assertRaises(SystemExit) as e: ss.iga_entries(io.BytesIO(archive([('a', b'x', 'c')], version=11)))
+        self.assertIn('version 11', str(e.exception.code))
+        # PEANUTS (fork): version 12 (Crash Bandicoot N. Sane Trilogy) has version 13's layout
+        self.assertEqual(self.read(archive([('shaders/a.igz', b'A' * 100, 'c')], version=12)), {'shaders/a.igz': b'A' * 100})
         with self.assertRaises(SystemExit) as e: ss.iga_entries(io.BytesIO(archive([('a', b'x', 'c')], kind=3)))
         self.assertIn('compression 3', str(e.exception.code))
 

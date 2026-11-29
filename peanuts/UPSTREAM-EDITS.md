@@ -58,6 +58,16 @@ already correctly excluded by file-ownership, not by path) as Peanuts-owned excl
 | `android/app/src/main/java/dev/peanuts/ui/LibrarySettings.java` `showFirmwareError` | marked | maybe: the whole import error in a dialog |
 | `docs/reference/shaders.md`, `docs/reference/frame-rate.md` (one entry each) + `docs/agents/symptoms.md` | marked | with the code above |
 
+## Fork (fooskow/peanuts-native): Crash Bandicoot N. Sane Trilogy
+
+| Change | Marked | Upstream candidate |
+|---|---|---|
+| `dm/games/0100D1B006744000/` (`game.tsv`, `README.md`, the shader tables) + its row in `dm/games/README.md` | marked (`game.tsv`, the note, the row); tables allow-listed in `peanuts/upstream-unmarked.txt` | could be |
+| `dm/gfx/tools/shader_split.py` `iga_entries`: igArchive version 12 | marked | **yes**: the same layout as 13 |
+| `dm/tools/patch_nso.py` `check_before_copy`: the table base built between the check and the load | marked | **yes**: only sites that stopped the rewrite before change |
+| `peanuts/fork/glslc_emulate.py`: run-time GLSLC outputs from the game's own GLSLC in an emulator | marked (whole file) | maybe: needs Unicorn |
+| `.github/workflows/fork-apk.yml`: the title in the fork APK | marked | no: the fork's build |
+
 ## Shader-chain exceptions (not edited, by instruction)
 
 These files' bytes feed `DMSH_VK_CHAIN` (`dm/gfx/tools/dmsh_chain.py` FILES list) or

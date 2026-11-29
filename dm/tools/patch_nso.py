@@ -906,10 +906,16 @@ def check_before_copy(insl, ctx, ld, idx):
     and back (main+0x2dd8ce0 → main+0x2dd8cb8) write neither. Tried only when every other form has failed (jump_offsets copy_first), so sites that rewrote before come out the same:
     the one br x18 of its kind among the 25,508 x18 sites of that main. → the cmp, or None"""
     k = ctx.index(ld)
+    # PEANUTS begin: the table base may be built between the check and the load (Crash Bandicoot N. Sane Trilogy main+0x997b5c: mov w18,w14; cmp w14,#3; b.hi; adrp x2;
+    # add x2,x2,#0x3a0; ldrsw x18,[x2,x18,lsl #2]; add x18,x18,x2; br x18). Only that adrp + add of the load's base register, which writes neither the index nor the checked register
+    rb = re.fullmatch(r'\w+, \[(x\d+), x\d+, lsl #2\]', ld.op_str)
+    if rb and k >= 4 and ctx[k - 1].mnemonic == 'add' and ctx[k - 1].op_str.startswith(f'{rb.group(1)}, {rb.group(1)}, #') and \
+       ctx[k - 2].mnemonic == 'adrp' and ctx[k - 2].op_str.startswith(rb.group(1) + ','): k -= 2
+    # PEANUTS end
     if k < 2 or ctx[k - 1].mnemonic != 'b.hi' or ctx[k - 2].mnemonic != 'cmp': return None
     m = re.fullmatch(r'(w\d+), #(0x[0-9a-f]+|\d+)', ctx[k - 2].op_str)
     if not m: return None
-    src, kl = m.group(1), insl.index(ld)
+    src, kl = m.group(1), insl.index(ctx[k])   # PEANUTS: the walk starts before the check (ctx[k] is the load, or the base's adrp before it)
     def writes(p):   # capstone lists a compare's first operand as written (cmp w18,#4 at main+0x2dd8c30); it only sets the flags
         return set() if p.mnemonic in ('cmp', 'cmn', 'tst') else {'w' + p.reg_name(r)[1:] for r in p.regs_access()[1]}
     for q in range(kl - 3, -1, -1):

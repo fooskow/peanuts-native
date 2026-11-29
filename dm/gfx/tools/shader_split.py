@@ -3504,12 +3504,13 @@ def iga_entries(f):
     mode 0xFFFFFFFF: the file is stored as it is (blocks None). Else its top 4 bits name the compression (2 = LZMA, the only one this game has) and the rest is the index of the
     file's first entry in a block table: the small one for a file of at most 0x7F sectors, the medium one up to 0x7FFF sectors, else the large one (none in this game: read by the
     same rule, not checked on a file). A file has one entry per 0x8000 bytes: the top bit says the block is compressed, the other bits are its sector from the file's offset.
-    Checked on all 74,311 files of the game's 401 archives: every block decodes to its length"""
+    Checked on all 74,311 files of the game's 401 archives: every block decodes to its length.
+    Version 12 (Crash Bandicoot N. Sane Trilogy: 166 .pak files, 99,801 files) has the same header and tables"""
     h = f.read(0x38)
     if len(h) < 0x38 or h[:4] != IGA: return None
     ver, _, nf, sector, _, _, nl, nm, ns = struct.unpack_from('<9I', h, 4)
     noff, nsz = struct.unpack_from('<QI', h, 0x28)
-    if ver != 13: red(f'igArchive version {ver}: only 13 is known')
+    if ver not in (12, 13): red(f'igArchive version {ver}: only 12 and 13 are known')  # PEANUTS: 12 is Crash Bandicoot N. Sane Trilogy, the same layout
     if not sector or nf > 1 << 24 or max(nl, nm, ns) > 1 << 26 or nsz > 1 << 28: red('igArchive: a header count out of range')
     base = 0x38 + 4 * nf; tl = base + 16 * nf; tm = tl + 4 * nl; ts = tm + 2 * nm
     f.seek(0); t = f.read(ts + ns); f.seek(noff); names = f.read(nsz)

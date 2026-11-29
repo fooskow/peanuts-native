@@ -87,7 +87,7 @@ jobs:
       - name: Games
         run: |
           set -euo pipefail
-          if [ -n "$GAMES_IN" ]; then G="$GAMES_IN"; else G="$(sed -n 's/^nxGames=//p' android/app/gradle.properties),010073401175E000"; fi
+          if [ -n "$GAMES_IN" ]; then G="$GAMES_IN"; else G="$(sed -n 's/^nxGames=//p' android/app/gradle.properties),010073401175E000,0100D1B006744000"; fi
           G="$(echo "$G" | tr ',' '\n' | awk 'NF && !seen[$0]++' | paste -sd, -)"
           echo "GAMES=$G" >> "$GITHUB_ENV"; echo "$(echo "$G" | tr ',' '\n' | wc -l) games"
       - name: Versions
@@ -96,7 +96,7 @@ jobs:
       - name: Checks (the profiles, the Unreal pak reader, the docs index)
         run: |
           set -euo pipefail
-          sh peanuts/scripts/check-profiles.sh 010073401175E000
+          sh peanuts/scripts/check-profiles.sh 010073401175E000 0100D1B006744000
           python3 dm/tools/tests/test_uepak_v9.py
           python3 dm/tools/tests/test_ue_cvar.py
       - name: On-device packer stage (CPython, Capstone, lz4, the translator, SPIRV-Tools)
@@ -139,7 +139,7 @@ jobs:
           {
             echo "Peanuts Native test build from \`${GITHUB_SHA::12}\` (branch \`$GITHUB_REF_NAME\`)."
             echo
-            echo "- Games in this APK: $(echo "$GAMES" | tr ',' '\n' | wc -l), the release's and Crash Bandicoot 4 (\`010073401175E000\`)"
+            echo "- Games in this APK: $(echo "$GAMES" | tr ',' '\n' | wc -l), the release's, Crash Bandicoot 4 (\`010073401175E000\`) and Crash Bandicoot N. Sane Trilogy (\`0100D1B006744000\`)"
             echo "- Application id: \`dev.nxnative.android.peanuts.$SUFFIX\` (installs beside the release app; its settings, keys and firmware are its own)"
             echo "- Signed with the fork's public debug key. Contains no game file, key or firmware."
           } > "$RUNNER_TEMP/notes.md"

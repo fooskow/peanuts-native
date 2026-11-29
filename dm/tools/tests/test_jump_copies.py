@@ -197,6 +197,25 @@ class IndexCopiedBeforeCheck(unittest.TestCase):
                 self.assertIsNone(self.run_site([NOP] * 65 + [word])[0])
 
 
+
+class BaseBuiltAfterCheck(unittest.TestCase):
+    # PEANUTS (fork): Crash Bandicoot N. Sane Trilogy main+0x997b5c: mov w18,w14; cmp w14,#3; b.hi; adrp x2; add x2,x2,#lo; ldrsw x18,[x2,x18,lsl #2]; add x18,x18,x2; br x18
+    def run_site(self, base=2, add_base=None):
+        table = 0x43a0; add_base = base if add_base is None else add_base
+        words = [mov(18, 14, False), 0x71000ddf, bhi(8, 32), ADRP(base, 12, table), ADDI(add_base, add_base, table & 0xfff),
+                 0xb8b27a32 - (17 << 5) + (2 << 5), ADDR(18, 18, 2), BR(18), RET]
+        for i in range(4): struct.pack_into('<i', IMG, table + 4 * i, 32 - table)
+        md = Cs(CS_ARCH_ARM64, CS_MODE_ARM); md.detail = True
+        ins = [p for i, w in enumerate(words) for p in md.disasm(struct.pack('<I', w), 4 * i)]
+        j = next(i for i, p in enumerate(ins) if p.mnemonic == 'br')
+        return scope['jump_offsets'](ins, j, copy_first=True, far_base=True)
+
+    def test_the_base_between_check_and_load(self):
+        self.assertEqual(self.run_site(), [32] * 4)
+
+    def test_only_the_loads_base_may_sit_between(self):
+        self.assertIsNone(self.run_site(base=3, add_base=3))
+
 class ZeroExtendedIndex(unittest.TestCase):
     TABLE = 0x4040
     TARGETS = [52 + i * 4 for i in range(5)]

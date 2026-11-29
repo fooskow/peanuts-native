@@ -1,0 +1,62 @@
+# Game profile of Crash Bandicoot N. Sane Trilogy (Switch, base game 1.0.0 = v0)
+# Format: see dm/games/README.md
+# PEANUTS: a Peanuts Native profile of the fooskow/peanuts-native fork (Banana Native and Peanuts Native have none for this title); whole file Peanuts' own
+# Vicarious Visions' Alchemy engine (the engine of Crash Team Racing Nitro-Fueled, 0100F9F00C696000), SDK 3.5.3, NVN, Havok, FMOD, Bink 2; subsdk0 is the game's own GLSLC.
+# The shaders are whole GLSLC outputs in the shader .igz files of archives/shaders_nx.pak, an igArchive version 12 with LZMA blocks (shader_split.py iga_shaders).
+# The game compiles 2 more at run time with its own GLSLC, the Bink movie shaders: the /glslc_capture/ rows (README.md)
+# Status: not run on a device yet; the memory values are the survey's guess (dm/games/profile_guess.py), not measured
+
+# ---- Identity ----
+title_id	0100D1B006744000
+program_id	0100D1B006744000
+
+# ---- App ----
+name	Crash Bandicoot N. Sane Trilogy
+ipa	CrashBandicootNSaneTrilogy.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v0	1.0.0	main=29e1a37d84227147a50a18d055fbb032	subsdk0=a82aa14c5d5a359ad04dc4eab9f5d590	sdk=c871c614793a419581104bec9379efa3
+package	v0
+shader_versions	v0
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	archives/l300_hub.pak
+zip_store	.bk2:.pak:.metallib
+
+# ---- Memory ----
+# main sets a heap of at most the pool − 64 MB: a 3328 MB heap region
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon
+sys_resource	0x0
+# the rewritten modules take 86 MB (main 61.9, subsdk0 13.7, sdk 10.4 with their patch areas), more than the default 64 MB: SetHeapSize(pool − used) needs at least their size here
+mem_used	0x5c00000
+
+# ---- Frame rate ----
+# The game asks for present interval 2 (30 fps), as on the Switch. Vicarious Visions' PC build of the same game runs at 60, and Crash Team Racing Nitro-Fueled, the same engine, steps
+# its races by the time that passed and runs right at 60 with this rule. So follow the display ticks and let the host's frame limit pick the rate, 60 by default (up to 60: above it is not
+# known to be right). No code patch. NOT SEEN ON A DEVICE: a level, a boss or a death animation that counts frames would run fast at 60; the 30 cap in Game settings is the way back (README.md)
+present_interval	display
+fps_limit	60
+
+# ---- Power ----
+# PEANUTS (fork): the GPU clock, as Crash Bandicoot 4 (010073401175E000/game.tsv): DM_VK_GPU_FLOOR_AUTO=1 makes the KGSL floor under the GPU clock follow each frame's need instead of
+# holding the top clock (dm/gfx/vk_android/vka_dev.c). This game draws 720p docked on the Switch and is light for an Adreno 740 at 60, so most frames leave time to spare
+option	DM_VK_GPU_FLOOR_AUTO	Adaptive GPU clock	The GPU clock follows what each frame needs instead of staying at the top. Cooler and longer battery, turn off if frames drop	live
+# on by default for this game: the reason in README.md (Power)
+recommend	any	option.DM_VK_GPU_FLOOR_AUTO=on
+# PEANUTS (fork): the thermal cap (dm/games/README.md thermal_cap): while Android reports a severe thermal status or worse, the 60 fps limit holds 30, back 30 s after moderate or below
+thermal_cap	1
+
+# ---- Shader split ----
+# PEANUTS (fork): the 2 run-time shaders are the Bink movie player's (Movie::igNxBinkMovieCodec getPixelShader and getVertexShader, GLSL text in main), compiled when the Activision
+# logo movie starts, the pixel shader first (igShaderBinkMovieCodec::buildScene). A capture boot presses A every 3 s from 8 s on in case a first-start screen waits for a button, as
+# Crash Team Racing Nitro-Fueled's Language Select does (README.md)
+capture_keys	8:A*45/3
+shader_groups	/archives/=archives /glslc_capture/=runtime
+shader_note	Crash Bandicoot N. Sane Trilogy shaders
