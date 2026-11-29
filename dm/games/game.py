@@ -233,6 +233,8 @@ def header(g):
     if ikbwg not in ('on', 'off'): sys.exit(f'{g.id}: ikb_word_guard must be on or off: {ikbwg}')   # PEANUTS
     mncs = g.get('movie_nv12_colorspace', '0')   # PEANUTS: override nv12-colorspace (1..5) in hle_movie.c md_format; 0 = from stream VUI
     if mncs not in ('0', '1', '2', '3', '4', '5'): sys.exit(f'{g.id}: movie_nv12_colorspace must be 0..5: {mncs}')   # PEANUTS
+    utr = g.get('unorm_tie_rtne', 'off')   # Android: halfway constants of pixel shader outputs rounded down to even as the Switch writes 8-bit UNORM (vka_shader.c unorm_tie_rtne)
+    if utr not in ('on', 'off'): sys.exit(f'{g.id}: unorm_tie_rtne must be on or off: {utr}')
     # PEANUTS: Android, an integer-class shader image over a 4-byte texture of another class viewed as R32_UINT / R32_SINT (vka_tex.c id_view; DM_VK_RAW32 overrides): on / off
     ir32 = g.get('image_raw32', 'off')
     if ir32 not in ('on', 'off'): sys.exit(f'{g.id}: image_raw32 must be on or off: {ir32}')
@@ -463,6 +465,7 @@ def header(g):
          f'#define DM_GAME_IMAGE_RAW32 {int(ir32 == "on")}',   # PEANUTS
          f'#define DM_GAME_MOVIE_NV12_COLORSPACE {int(mncs)}',   # PEANUTS
          f'#define DM_GAME_SPARSE_PLAIN_ALL {SPARSE_PLAIN_VALUE[spa]}',   # PEANUTS: vka_sparse_plain.h: 0 not set (the replay's default, on), 1 on, 2 off
+         f'#define DM_GAME_UNORM_TIE_RTNE {int(utr == "on")}',
          f'#define DM_GAME_PUSH_DESC_QCOM_OLD_OFF {int(pdq == "off")}',   # PEANUTS: push_desc_qcom_old (0 = push descriptors on, as on every other driver)
          f'#define DM_GAME_SB_GW {int(sbg == "on")}',   # PEANUTS: sb_gw as written (the replay no longer reads it: vka_draw.c stage_writes)
          f'#define DM_GAME_MEM_FILEBACK {int(mfb == "on")}',

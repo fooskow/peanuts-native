@@ -623,6 +623,7 @@ DM_VK_UB_DEFER_OUTSIDE	developer	Graphics			text			both
 DM_VK_UB_INC	developer	Graphics			text			both						
 DM_VK_UB_PEEK	developer	Diagnostics			text			both						
 DM_VK_UB_STATS	developer	Diagnostics			text			both						
+DM_VK_UNORM_TIE	developer	Graphics			text		Per profile: 1 (on) when the game profile sets unorm_tie_rtne on, 0 (off) otherwise	both						
 DM_VK_UNPLACE_REMAP	developer	Diagnostics			text			both						
 DM_VK_UPGRADE_INPUTS	developer	Diagnostics			text			both						
 DM_VK_UPGRADE_VALIDATE	developer	Graphics			text			both						

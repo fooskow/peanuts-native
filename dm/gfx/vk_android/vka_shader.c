@@ -19,6 +19,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <math.h>   // unorm_tie_rtne
+#include <stdatomic.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -744,6 +746,47 @@ static int terrain_normal_centroid(uint32_t **words, size_t *bytes) {
     }
     return 0;
 }
+// 8-bit UNORM rounding of a halfway constant, as the Switch does it. Converting a colour output to an 8-bit UNORM target, the Switch's GPU rounds a value exactly halfway
+// between two codes to the even one; Adreno rounds it up. A game that writes a byte of flags as the constant (n + 0.5) / 255 (Sonic Frontiers' G-buffer shaders put 66.5 / 255 in
+// the albedo target's alpha: flags 66, bit 0 clear) then gets n + 1 on the phone when n is even (67: bit 0 set, which tells its lighting pass to skip the sky's fill light, so everything
+// out of the sun was black). In a pixel shader, a float constant of exactly (n + 0.5) / 255 with n even that is used only by stores into outputs becomes n / 255, which both roundings give
+// as n; with n odd both already give n + 1. On a float target the value moves by 0.5 / 255. Only for a game whose profile has unorm_tie_rtne on (Sonic Frontiers); DM_VK_UNORM_TIE=0 / 1
+// overrides the profile either way
+#ifndef DM_GAME_UNORM_TIE_RTNE   // a hand-written test profile
+#define DM_GAME_UNORM_TIE_RTNE 0
+#endif
+static int unorm_tie_rtne(uint32_t *w, size_t nw) {
+    enum { OpEntryPoint = 15, OpTypeFloat = 22, OpConstant = 43, OpStore = 62, OpVariable = 59, OpAccessChain = 65, OpInBoundsAccessChain = 66, Fragment = 4, Output = 3 };
+    if (nw < 5 || !VKA_ENV("DM_VK_UNORM_TIE", (int)DM_GAME_UNORM_TIE_RTNE)) return 0;
+    uint32_t bound = w[3]; if (!bound || bound > (1u << 22)) return 0;
+    uint8_t *k = calloc(bound, 1); uint32_t *refs = calloc(bound, sizeof *refs), *outst = calloc(bound, sizeof *outst), *at = calloc(bound, sizeof *at);   // k: 1 float32 type, 2 output variable / pointer, 4 float constant
+    int frag = 0, n = 0;
+    if (!k || !refs || !outst || !at) goto done;
+    for (size_t i = 5; i < nw;) {
+        unsigned len = w[i] >> 16, op = w[i] & 0xffff;
+        if (!len || len > nw - i) goto done;
+        if (op == OpEntryPoint && len >= 3 && w[i + 1] == Fragment) frag = 1;
+        else if (op == OpTypeFloat && len == 3 && w[i + 2] == 32 && w[i + 1] < bound) k[w[i + 1]] |= 1;
+        else if (op == OpConstant && len == 4 && w[i + 1] < bound && w[i + 2] < bound && (k[w[i + 1]] & 1)) { k[w[i + 2]] |= 4; at[w[i + 2]] = (uint32_t)(i + 3); }
+        else if (op == OpVariable && len >= 4 && w[i + 3] == Output && w[i + 2] < bound) k[w[i + 2]] |= 2;
+        else if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && w[i + 2] < bound && w[i + 3] < bound && (k[w[i + 3]] & 2)) k[w[i + 2]] |= 2;
+        else if (op == OpStore && len >= 3 && w[i + 1] < bound && w[i + 2] < bound && (k[w[i + 1]] & 2)) outst[w[i + 2]]++;
+        if (op != OpConstant && op != OpTypeFloat && op != OpEntryPoint) for (unsigned j = 1; j < len; j++) if (w[i + j] < bound && (k[w[i + j]] & 4)) refs[w[i + j]]++;   // every use (a literal equal to the id counts too: it only makes the check stricter)
+        i += len;
+    }
+    if (!frag) goto done;
+    for (uint32_t id = 1; id < bound; id++) {
+        if (!(k[id] & 4) || !outst[id] || refs[id] != outst[id]) continue;   // used, and only by stores into outputs
+        float f; memcpy(&f, &w[at[id]], 4);
+        double v = (double)f * 255.0, fl = floor(v);
+        if (fl < 0 || fl > 254 || fabs(v - fl - 0.5) > 1e-4 || ((long)fl & 1)) continue;
+        float g = (float)(fl / 255.0); memcpy(&w[at[id]], &g, 4); n++;
+    }
+done:
+    free(k); free(refs); free(outst); free(at);
+    if (n) { static _Atomic int told; if (atomic_fetch_add(&told, 1) < 4) VLOG("8-bit UNORM halfway constants: %d of a pixel shader's output constants rounded down to even, as the Switch writes them (DM_VK_UNORM_TIE=0: as they are)", n); }
+    return n;
+}
 static VkShaderModule spv_module(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, uint64_t key, const char **why, char *err, size_t errn, uint8_t *fcomp, int variant) {
     size_t nb = 0; uint32_t *w = lib_words(L, e, m, &nb, err, errn);
     if (!w) { *why = err; return VK_NULL_HANDLE; }
@@ -752,6 +795,7 @@ static VkShaderModule spv_module(const vka_shlib *L, const dmsh_vk_entry *e, con
     }
     if (fcomp && vka_spv_fout_comps(w, nb / 4, fcomp)) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
     prep_words(e, key, &w, &nb);
+    unorm_tie_rtne(w, nb / 4);   // halfway constants of 8-bit UNORM outputs rounded as the Switch does (above)
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w};
     VkShaderModule mod = VK_NULL_HANDLE; VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod);
     free(w);

@@ -1280,6 +1280,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Check:** `dm/tools/tests/test_iadd3_rs.py` translates synthetic compute shaders whose `IADD3.RS` operands are constants and reads the folded result from the SPIR-V: a carry out of A + B adds 65,536, a sum without carry and a negated operand keep the old result. With the translator before the fix, the carry cases fail (5 for 65,541).
 - **Found on:** AO Tennis 2 ([GitHub PR #1581](https://github.com/igawa6/peanuts-native/pull/1581)): the crowd billboards' vertex shader `3d8febeb3b4d32ad` gives each spectator a brightness `0.8 + (hash mod 5) × c1.x`; the wrong quotient made the remainder up to 81,924 and those spectators white (Turnip and the system driver).
 
+### 8-bit UNORM outputs of a halfway constant round the other way (Android)
+
+- **Symptom:** everything out of direct sun is black (a character's shaded side, shadows, the terrain under them), while sunlit surfaces, the sky and emissive parts draw right.
+- **Cause:** a G-buffer shader writes a flags byte into the albedo target's alpha as the constant 66.5 / 255. The Switch's GPU rounds a colour output exactly halfway between two 8-bit UNORM codes to the even one (66); Adreno rounds it up (67), which sets bit 0. The final lighting shader skips the sky fill light when that bit is set (`if ((flags & 1) == 0 && ...)`), so whatever the sun does not reach gets no light at all.
+- **Fix:** `vka_shader.c` `unorm_tie_rtne`: with the profile's `unorm_tie_rtne on`, a pixel shader's float constant of exactly (n + 0.5) / 255 with n even, used only by stores into its outputs, becomes n / 255 when the module is made, which both roundings write as n. Off for every game without the row; `DM_VK_UNORM_TIE=0` / `1` overrides the profile.
+- **Found on:** Sonic Frontiers 1.4.1 (`01004AD014BF0000`), G-buffer shaders and the final lighting fragment shader `43dbf27415f793a1`.
+
 ## Bindings and handles
 
 - **Note:** the layout of NVN's driver segments `c0` and `c2` (the handle tables, the storage and uniform buffer tables, the words the host fills) and the binding kinds of the reflection JSON have one definition, `dm/gfx/nvn/dmsh_abi.h`. The host includes it (`nvn_mtl.m`, `nvn_refl.m`, `nvn_obj.h`); `dmsh_build.py` reads it through `dm/gfx/tools/dmsh_abi.py`, which stops on any line it cannot read. Both files are part of the chain version. `dm/tools/tests/test_dmsh_abi.py` checks that the tables fit together, that the host converts every kind the build may write, that the translator's own copy of the `c2` layout (`Program.cs`) agrees, and that the values do not come back as literals in the host or the build. The entries below cite the offsets.
