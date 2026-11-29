@@ -19,6 +19,7 @@ module_t *g_mod = test_modules;
 int g_nmod;
 // PEANUTS: Provide the movie-state input for the host pacing test.
 int dm_movie_playing(void) { return 0; }
+uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }   // PEANUTS (fork): hle_fpslock.c's frame limit wait reads the clock (since e63f986e); the host's own is in main.c, not linked here
 static int writes;
 void dm_guest_write_prepare(void *p, size_t n) { (void)p; assert(n == 4 || n == 8); writes++; }
 static void (*g_sead_gate)(uint64_t *, int);
