@@ -5,12 +5,12 @@ device capture. shader_split.py reads that folder (<RomFS>/../glslc_capture) lik
 
 Usage: glslc_emulate.py <ExeFS dir> <out dir> <stage>:<source slot>:<length slot> ...
   stage 0 vertex, 1 fragment (NVNshaderStage); a slot is main's offset of a pointer (a relative relocation) to the source text or to its u32 length, and the source is that
-  many bytes. Give the sources in the order the game compiles them: the outputs depend on the order of compiles in the process (a source number in their debug text and a
-  hash), not on addresses.
+  many bytes. glslcFinalize after each compile, as main calls it, resets the state an output's debug text and hash depend on (without it the second output of a
+  process differs), so the order does not matter.
   Crash Bandicoot N. Sane Trilogy 1.0.0 (dm/games/0100D1B006744000/README.md): 1:0x3ba8fb8:0x3bd65f8 0:0x3be29e8:0x3bf9ce8 (the Bink pixel shader, then the vertex shader).
 
 The call, as main+0x9f5088 of that game makes it: glslcSetAllocator once, then per shader glslcInitialize(obj), the input at obj+0xa8 {sources, stages} and its count byte at
-+0xb8, the options word at +0x20 set to (defaults & ~0x1ffd) | 0x21d, glslcCompile(obj); the output is results (obj+0) → +8, its length at +0x44. Another game's wrapper
++0xb8, the options word at +0x20 set to (defaults & ~0x1ffd) | 0x21d, glslcCompile(obj); the output is results (obj+0) → +8, its length at +0x44; then glslcFinalize(obj). Another game's wrapper
 can set other options: read it before using this. Only subsdk0's init_array runs; sdk's nn::os and nn::diag functions return 0, libc's allocator is a bump allocator here.
 Not a repository tool (it needs Unicorn): the fork's record of how its rows were made."""
 import os, struct, sys
@@ -131,6 +131,7 @@ def main(argv):
         h = 0xcbf29ce484222325
         for c in data: h = ((h ^ c) * 0x100000001b3) & (1 << 64) - 1
         p = os.path.join(out, f'{h:016x}.glslc'); open(p, 'wb').write(data); print(f'stage {stage} source main+{rel[slot]:#x}: {len(data)} bytes → {p}')
+        call(SUB + ex['glslcFinalize'], obj)   # as main does after each compile: it resets the state the next output's debug text and hash depend on
 
 
 if __name__ == '__main__': main(sys.argv[1:])
