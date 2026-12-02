@@ -28,10 +28,11 @@ final class ScreenMode {
     private static final Map<String, String> NOTES = Map.of(
             "0100000000010000", "Handheld turns off this game's motion moves.",
             "010055D009F78000", "Docked is 1080p and runs below 60 fps on some devices.",
-            "01006BB00C6F0000", "Docked is 1080p and dips below 60 fps on some devices.");
+            "01006BB00C6F0000", "Docked is 1080p and dips below 60 fps on some devices.",
+            "010073401175E000", "Docked is up to 1080p: sharper, but the phone runs hotter.");
 
     /** Handheld by default here although the profile says docked: Link's Awakening's 1920x1080 frame took the Thor's GPU 15 ms at the 90th percentile and play dipped to 50 fps; handheld holds 60 */
-    private static final Set<String> PREFER_HANDHELD = Set.of("01006BB00C6F0000");
+    private static final Set<String> PREFER_HANDHELD = Set.of("01006BB00C6F0000", "010073401175E000");   // PEANUTS: Crash Bandicoot 4: docked, Unreal's dynamic resolution filled 1080p frames and the Thor reached about 60 °C (its note, Power)
 
     /** PEANUTS: Handheld by default on a phone (no built-in gamepad) of 12 GB or less (Prefs.lowRam): Hogwarts Legacy docked on a Galaxy S24 Ultra (11 GB) froze for 1.2-3 s
      *  four times in a minute through Hogsmeade, each with a burst of the low-memory killer, at GPU 22-24 ms a frame; handheld held 30 fps in two minutes of the same walk with

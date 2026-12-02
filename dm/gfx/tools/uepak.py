@@ -755,6 +755,19 @@ def unreal_paks(romfs, inline=None, mains=()):
         if inline is None or inl == inline: out.append(p)
     return out
 
+def v9_shared(kinds):
+    """PEANUTS(upstream-candidate): [(pak, inline_shaders)] with a version 9 pak counted as one with shader code archives (False) when another version 9 pak in its folder holds them.
+    bShareMaterialShaderCode is the project's setting, so a version 9 game split over several paks (Crash Bandicoot 4: both shader code archives in pakchunk0, cooked packages only in
+    pakchunk1) keeps its material shaders in those archives: a scan of all 73,694 files of its pakchunk1 (13.5 GB decoded) finds the LSLG magic 8 times, each a chance match in texture
+    or mesh data, and costs a full split that long"""
+    def v9(p):
+        try:
+            with open(p, 'rb') as f: return pak_version(f) == 9
+        except (OSError, ValueError, struct.error): return False
+    nine = {p for p, _ in kinds if v9(p)}
+    shared = {os.path.dirname(p) for p, inl in kinds if p in nine and inl is False}
+    return [(p, False if p in nine and inl and os.path.dirname(p) in shared else inl) for p, inl in kinds]
+
 def job(romfs, main_nso, work, decode=None, pak_decode=None):   # PEANUTS: pak_decode (version 9 archives the pak compressed with LZ5)
     """The shader code archives of every pak under the RomFS into <work>/archives, and one Oodle job (<work>/oodle.job) of every compressed shader in them; <work>/job.json lists them.
     The shader libraries of IoStore containers (Unreal Engine 5.6, FINAL FANTASY RESONANCE: no archive in the pak) go there already decoded: their container blocks and shader groups are

@@ -207,6 +207,19 @@ class PakV9(unittest.TestCase):
                 p, _ = self.pak(kind, {'Kizok/Content/Movies/op.usm': (b'CRID' * 4000, 2)})
                 self.assertIsNone(uepak.inline_shaders(p))
 
+    def test_cooked_pak_beside_the_archives_is_not_inline(self):
+        # PEANUTS(upstream-candidate): Crash Bandicoot 4: the archives in pakchunk0, cooked packages only in pakchunk1 of the same folder (uepak.v9_shared)
+        for kind in ('legacy', 'frozen'):
+            with self.subTest(kind=kind):
+                arch, _ = self.pak(kind)
+                cooked = os.path.join(os.path.dirname(arch), 'pakchunk1-Switch.pak')
+                make(cooked, {'Kizok/Content/Maps/Level.uexp': (b'\x03\x04' * 40000, 1)}, kind)
+                self.assertIs(uepak.inline_shaders(cooked), True)   # alone it would be scanned file by file
+                other = os.path.join(self.tmp, kind, 'elsewhere', 'pakchunk1-Switch.pak')
+                make(other, {'Kizok/Content/Maps/Level.uexp': (b'\x03\x04' * 40000, 1)}, kind)
+                got = dict(uepak.v9_shared([(arch, uepak.inline_shaders(arch)), (cooked, True), (other, True)]))
+                self.assertEqual(got, {arch: False, cooked: False, other: True})   # another folder keeps its own answer
+
     def test_unread_footer_is_red(self):
         import contextlib, io
         p, romfs = self.pak('legacy')

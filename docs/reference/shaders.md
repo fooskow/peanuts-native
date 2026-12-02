@@ -562,6 +562,14 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** `uepak.py` reads every `.utoc` under the RomFS (`io_tocs`, in mount order: the base game's containers, then `_P` patches and numbered `_0_P`, `_1_P`, … patches, `mount_order`, case-insensitive `_P` marker) and resolves a group's chunk ID in any of them; a library chunk ID two containers share is taken from the later (patch) one, whose tables are the current set. TOC metadata is read without a key; `Toc.read` refuses encrypted data without a key only when the selected library or group needs it, so an encrypted group-only container is refused and a fully superseded encrypted library is never read.
 - **Found on:** LEGO Horizon Adventures (update v262144, Unreal Engine 5; provisional profile): the update's `Glow/Content/Paks/Glow-Switch_0_P.utoc` over the base's `Glow-Switch.utoc`; 20,889 shaders in its two libraries, 20,880 unique after the split.
 
+### A version 9 pak beside the shader code archives
+<!-- PEANUTS(upstream-candidate): found on a Peanuts-only profile -->
+
+- **Symptom:** a full shader split of an Unreal Engine 4.25 game reads every cooked package of a pak that holds no shaders: minutes more on the phone, and on a sparse copy thousands of `unreadable:` lines; the tables come out the same.
+- **Cause:** `uepak.inline_shaders` counts every legacy-version pak whose index names no shader code archive as one with its shaders inline, and version 9 is one of them. A game split over several version 9 paks names its archives in one pak only (Crash Bandicoot 4: both archives in `pakchunk0`, cooked packages only in `pakchunk1`), yet `bShareMaterialShaderCode` is the project's setting, so the other paks' material shaders are those archives' too.
+- **Fix:** `uepak.v9_shared` counts a version 9 pak as one with archives when another version 9 pak in its folder holds them; `shader_split.py` `ue_legacy_jobs` takes it. A pak alone in its folder, and every other version, keep `inline_shaders`' answer. Covered by `dm/tools/tests/test_uepak_v9.py`.
+- **Found on:** [Crash Bandicoot 4: It's About Time](../../dm/games/010073401175E000/README.md): a scan of all 73,694 files of `pakchunk1` (13.5 GB decoded) finds the LSLG magic 8 times, each a chance match in texture or mesh data; the tables (50,618 shaders) are the same with the rule.
+
 ### A patch pak's deletion records stop the whole pak
 <!-- PEANUTS(upstream-candidate): version 11 patch pak deletion records. -->
 
