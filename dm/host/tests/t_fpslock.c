@@ -19,6 +19,7 @@ module_t *g_mod = test_modules;
 int g_nmod;
 // PEANUTS: Provide the movie-state input for the host pacing test.
 int dm_movie_playing(void) { return 0; }
+uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }   // PEANUTS: hle_fpslock.c's frame limit wait reads the clock (now_ns, hle_os.c), which this test does not link
 static int writes;
 void dm_guest_write_prepare(void *p, size_t n) { (void)p; assert(n == 4 || n == 8); writes++; }
 static void (*g_sead_gate)(uint64_t *, int);
@@ -79,6 +80,14 @@ static void check(int which) {
         *(uintptr_t *)(base + 0x7b32690 + 0x10) = (uintptr_t)(object + 16);
         f = (float *)object; f[0] = f[1] = 30;
         sync = (int32_t *)(object + 16); sync[0] = sync[1] = 2;
+    } else if (which == 23) {   // PEANUTS: an Unreal main that registers r.DynamicRes.FrameTimeBudget too (Crash Bandicoot 4): the budget follows the frame limit
+        strcpy(g_mod[0].build_id, "0123456789abcdef0123456789abcdef");
+        cvar("r.DynamicRes.FrameTimeBudget", 0x7ae3330); cvar(DM_GAME_UE_FPS_CVAR, 0x7b0dea0); cvar("rhi.SyncInterval", 0x79c5030);
+        *(uintptr_t *)(base + 0x7ae3330 + 0x10) = (uintptr_t)(object + 32);
+        *(uintptr_t *)(base + 0x7b0dea0 + 0x10) = (uintptr_t)object;
+        *(uintptr_t *)(base + 0x79c5030 + 0x10) = (uintptr_t)(object + 16);
+        f = (float *)object; f[0] = f[1] = 30; f[8] = f[9] = 1000.0f / 30;
+        sync = (int32_t *)(object + 16); sync[0] = sync[1] = 2;
     } else if (which == 14 || which == 22) {   // PEANUTS: 22, EA SPORTS FC 27 1.8d.f570: the regulator behind another global
         strcpy(g_mod[0].build_id, which == 22 ? "464512b32a94dd3b6517a5b5d711d0d0" : "a48c0de3bc353efa0e4d359bde05ef24");
         *(uintptr_t *)(base + (which == 22 ? 0xda5d0f8 : 0xda20e38)) = (uintptr_t)object;
@@ -103,7 +112,7 @@ static void check(int which) {
     if (which == 18) setenv("DM_FPS_TARGET", "0", 1);
     if (which == 20 || which == 21) { setenv("DM_FPS_TARGET", "0", 1); setenv("DM_FPS_DECOUPLE", "0", 1); setenv("DM_PRESENT_INTERVAL", "display", 1); setenv("DM_FPS_LIMIT", which == 20 ? "60" : "30", 1); g_gate_present = 0; }   // #207's start: Full game speed off, the host's tick, a pack without the gate   // PEANUTS: 20 and 21 only (22 is FC 27)
     if (which == 19) setenv("DM_FPS_TARGET", "15", 1);   // a saved cap the controller cannot hold (4 vsyncs, its maximum 3)
-    int engine = which != 3 && which != 12 && (which < 17 || which == 22);   // PEANUTS: 22 (FC 27 1.8d.f570)   // 17-19: a floor does not fix the rate, so presentation keeps the game's interval   // a limiter the host writes: any but another build's main (3) and a main the rewriter found no Unreal variable in (12)
+    int engine = which != 3 && which != 12 && (which < 17 || which == 22 || which == 23);   // PEANUTS: 22 (FC 27 1.8d.f570)   // 17-19: a floor does not fix the rate, so presentation keeps the game's interval   // a limiter the host writes: any but another build's main (3) and a main the rewriter found no Unreal variable in (12)
     if (which & 1) assert(dm_fps_lock_engine() == engine);   // the graphics layer's present cap may ask before the first present (the acquire)
     dm_fps_lock_tick();
     assert(dm_fps_lock_engine() == engine);
@@ -123,6 +132,10 @@ static void check(int which) {
     }
     else if (which == 7) assert(fabsf(*f - (1000.0f / 60 - 0.5f)) < 0.001f && writes == 1);
     else if (which == 8) assert(f[0] == 60 && f[1] == 60 && sync[0] == 1 && sync[1] == 1 && writes == 4);
+    else if (which == 23) {
+        assert(f[0] == 60 && f[1] == 60 && sync[0] == 1 && sync[1] == 1 && fabsf(f[8] - (1000.0f / 60 - 0.5f)) < 0.001f && f[9] == f[8] && writes == 6);
+        dm_fps_target_set(30, "test"); dm_fps_lock_tick(); assert(f[0] == 30 && sync[0] == 2 && fabsf(f[8] - 1000.0f / 30) < 0.001f && f[9] == f[8]);
+    }
     else if (which == 9) {
         assert(sync[0] == 1 && sync[1] == 1 && writes == 2);
         dm_fps_lock_tick(); assert(writes == 2);
@@ -322,7 +335,7 @@ int main(void) {
     { pid_t p = fork(); assert(p >= 0); if (!p) { thermal_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }   // PEANUTS: thermal_check
     { pid_t p = fork(); assert(p >= 0); if (!p) { step_check(); _exit(0); } int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0); }
     // Each process starts the production one-time initialization with a fresh build and target.
-    for (int i = 0; i < 23; i++) {   // PEANUTS: 23 (case 22, FC 27 1.8d.f570)
+    for (int i = 0; i < 24; i++) {   // PEANUTS: 23 (case 22, FC 27 1.8d.f570); 24 (case 23, the Unreal dynamic resolution budget)
         pid_t p = fork(); assert(p >= 0);
         if (!p) { check(i); _exit(0); }
         int status; assert(waitpid(p, &status, 0) == p); assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
