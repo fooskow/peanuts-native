@@ -2992,9 +2992,10 @@ def ue_legacy_jobs(files, parts=64, mains=(), names=None):   # PEANUTS(upstream-
         try: return key_of(p)
         except (OSError, ValueError, struct.error): return None
     def inline(p):
-        try: return uepak.inline_shaders(p, key(p)) is True
+        try: return uepak.inline_shaders(p, key(p))
         except (OSError, ValueError, struct.error): return False
-    paks = [(p, r) for p, r in files if p.endswith('.pak') and inline(p)]
+    kinds = dict(uepak.v9_shared([(p, inline(p)) for p, _ in files if p.endswith('.pak')]))   # PEANUTS(upstream-candidate): a version 9 pak beside the one with the shader code archives is not scanned
+    paks = [(p, r) for p, r in files if kinds.get(p) is True]
     if not paks: return [], set()
     view, keys, mounts = {}, {}, {}   # PEANUTS(upstream-candidate): mounts for targeted member matching
     for p, r in sorted(paks, key=lambda x: (x[1].endswith('_P.pak'), x[1])):   # patch paks last, so they replace; one view per pak folder (one per version given)
