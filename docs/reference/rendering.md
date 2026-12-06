@@ -1513,7 +1513,8 @@ Digimon Story Cyber Sleuth: Complete Edition (Media.Vision's MVGL engine, SDK 6.
   - **Queries.** `eglMakeCurrent`, `eglQuerySurface`, `eglGetCurrentSurface` and `eglDestroySurface` answer for the game's handle.
   - **Lookup.** `eglGetProcAddress` now serves EGL names as it does GL names.
   - **Forward table.** The forward table grew from 512 to 4,096 names, because a loader asks for every name it knows.
-- **Found on:** [Windswept](../../dm/games/0100B3202490A000/README.md) (GameMaker Studio 2, SDK 18.3.2): `main` imports `eglChooseConfig`, `eglCreateContext`, `eglCreateWindowSurface`, `eglDestroySurface`, `eglGetDisplay`, `eglGetProcAddress`, `eglInitialize`, `eglMakeCurrent` and `eglSwapBuffers`. Not yet seen on a device.
+  - **GLSL ES.** GLSL ES takes only constant expressions in a global variable's initializer, while the console's compiler took any. Windswept's wave shader has `vec2 Wave = vec2(uniform_waveX, uniform_waveY);` at file scope, and the system compiler refused it (`'uniform_waveX' : Only consts can be used in a global initializer`). `glShaderSource` keeps each plain global's declaration and moves its assignment to the start of `main`, in source order.
+- **Found on:** [Windswept](../../dm/games/0100B3202490A000/README.md) (GameMaker Studio 2, SDK 18.3.2): `main` imports `eglChooseConfig`, `eglCreateContext`, `eglCreateWindowSurface`, `eglDestroySurface`, `eglGetDisplay`, `eglGetProcAddress`, `eglInitialize`, `eglMakeCurrent` and `eglSwapBuffers`. AYN Thor, fork build 17: sound and a black screen (the two causes above).
 
 ### Telling a GL game from an NVN or Vulkan one
 

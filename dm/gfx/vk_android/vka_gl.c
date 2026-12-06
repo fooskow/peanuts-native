@@ -579,6 +579,71 @@ HOOK(glDeleteSync, void, GLsync s) {
     REAL(glDeleteSync); if (!r_) return; FP_IN; r_(s); FP_OUT;
 }
 HOOK(glIsSync, GLboolean, GLsync s) { if (ns_of(s)) return ns_of(s)->used ? GL_TRUE : GL_FALSE; REAL(glIsSync); if (!r_) return GL_FALSE; FP_IN; GLboolean r = r_(s); FP_OUT; return r; }
+// GLSL ES takes only constant expressions in a global variable's initializer; the console's GL compiler (desktop GLSL rules) took any. GameMaker's runner passes a project's shaders on
+// as they were written: Windswept's wave shader has "vec2 Wave = vec2(uniform_waveX, uniform_waveY);" at file scope, which the system's compiler refuses ("Only consts can be used in
+// a global initializer") and the effect drew nothing. Each plain global with an initializer ("[lowp|mediump|highp] type name = expr;", no qualifier, one declarator, no array)
+// keeps its declaration, and its assignment goes to the start of main in source order: desktop GLSL runs the initializers before main, and code outside main runs only from it.
+// A source with no such global, or no main, goes on as it is
+static int gs_id(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
+static char *glsl_globals(const char *src) {   // the new source (malloc), NULL: unchanged
+    size_t n = strlen(src);
+    char *c = malloc(n + 1); if (!c) return NULL;   // c: the source with its comments and preprocessor lines blanked, offsets kept
+    memcpy(c, src, n + 1);
+    for (size_t i = 0, bol = 1; i < n; i++) {
+        if (c[i] == '/' && c[i + 1] == '/') { while (i < n && c[i] != '\n') c[i++] = ' '; bol = 1; continue; }
+        if (c[i] == '/' && c[i + 1] == '*') { c[i] = c[i + 1] = ' '; i += 2; while (i < n && !(c[i] == '*' && c[i + 1] == '/')) { if (c[i] != '\n') c[i] = ' '; i++; } if (i < n) c[i] = c[i + 1] = ' ', i++; continue; }
+        if (bol && c[i] == '#') { while (i < n && !(c[i] == '\n' && src[i - 1] != '\\')) { if (c[i] != '\n') c[i] = ' '; i++; } bol = 1; continue; }
+        if (c[i] == '\n') bol = 1; else if (c[i] != ' ' && c[i] != '\t' && c[i] != '\r') bol = 0;
+    }
+    enum { MAXG = 64 };
+    struct { size_t s, eq, e, ns, nl; } g[MAXG]; int ng = 0;   // statement start, its '=', its ';'; the name
+    size_t main_open = 0; int depth = 0;
+    for (size_t i = 0, st = 0; i < n; i++) {
+        char ch = c[i];
+        if (ch == '{') { if (!depth++) {   // a function's body at file scope: main's?
+                size_t k = i; while (k > st && c[k - 1] != ')') k--;
+                size_t p = st; while (p < k) { while (p < k && !gs_id(c[p])) p++; size_t w = p; while (p < k && gs_id(c[p])) p++;
+                    if (p - w == 4 && !strncmp(c + w, "main", 4)) { size_t q = p; while (q < k && (c[q] == ' ' || c[q] == '\t' || c[q] == '\n' || c[q] == '\r')) q++; if (q < k && c[q] == '(' && !main_open) main_open = i + 1; } }
+            } continue; }
+        if (ch == '}') { if (depth && !--depth) st = i + 1; continue; }
+        if (depth || ch != ';') continue;
+        size_t s = st; st = i + 1;
+        size_t eq = s, pd = 0; while (eq < i && !(c[eq] == '=' && !pd)) { if (c[eq] == '(') pd++; else if (c[eq] == ')' && pd) pd--; eq++; }
+        if (eq >= i || ng == MAXG) continue;
+        size_t w[4], wl[4]; int nw = 0, bad = 0;   // the words before '='
+        for (size_t p = s; p < eq && !bad;) { if (gs_id(c[p])) { size_t b = p; while (p < eq && gs_id(c[p])) p++; if (nw == 4) bad = 1; else w[nw] = b, wl[nw++] = p - b; } else if (c[p] == ' ' || c[p] == '\t' || c[p] == '\n' || c[p] == '\r') p++; else bad = 1; }
+        if (bad || nw < 2) continue;
+        int q0 = (wl[0] == 4 && !strncmp(c + w[0], "lowp", 4)) || (wl[0] == 7 && !strncmp(c + w[0], "mediump", 7)) || (wl[0] == 5 && !strncmp(c + w[0], "highp", 5));
+        if (nw != 2 + q0 || (c[w[q0]] >= '0' && c[w[q0]] <= '9')) continue;
+        static const char *const qual[] = {"const", "uniform", "varying", "attribute", "in", "out", "inout", "layout", "invariant", "precision", "flat", "smooth", "centroid", "buffer", "shared", "struct", "return"};
+        for (unsigned k = 0; k < sizeof qual / sizeof *qual; k++) if (strlen(qual[k]) == wl[q0] && !strncmp(c + w[q0], qual[k], wl[q0])) bad = 1;
+        pd = 0; for (size_t p = eq + 1; p < i && !bad; p++) { if (c[p] == '(' || c[p] == '[') pd++; else if ((c[p] == ')' || c[p] == ']') && pd) pd--; else if (c[p] == ',' && !pd) bad = 1; else if (c[p] == '=' && c[p + 1] != '=' && c[p - 1] != '=' && c[p - 1] != '!' && c[p - 1] != '<' && c[p - 1] != '>') bad = 1; }
+        if (bad) continue;
+        g[ng].s = s; g[ng].eq = eq; g[ng].e = i; g[ng].ns = w[nw - 1]; g[ng].nl = wl[nw - 1]; ng++;
+    }
+    if (!ng || !main_open || main_open < g[ng - 1].e) { free(c); return NULL; }
+    size_t add = 0; for (int k = 0; k < ng; k++) add += g[k].nl + 4 + (g[k].e - g[k].eq);
+    char *o = malloc(n + add + 2), *op = o; if (!o) { free(c); return NULL; }
+    size_t at = 0;
+    for (int k = 0; k < ng; k++) { memcpy(op, src + at, g[k].eq - at); op += g[k].eq - at; *op++ = ';'; at = g[k].e + 1; }   // the declaration without its initializer
+    memcpy(op, src + at, main_open - at); op += main_open - at; at = main_open;
+    for (int k = 0; k < ng; k++) { *op++ = ' '; memcpy(op, src + g[k].ns, g[k].nl); op += g[k].nl; memcpy(op, src + g[k].eq, g[k].e - g[k].eq + 1); op += g[k].e - g[k].eq + 1; }   // " name = expr;"
+    memcpy(op, src + at, n - at + 1);
+    free(c);
+    return o;
+}
+HOOK(glShaderSource, void, GLuint sh, GLsizei n, const GLchar *const *src, const GLint *len) {
+    REAL(glShaderSource); if (!r_) return;
+    size_t tot = 0; for (GLsizei i = 0; src && i < n; i++) tot += src[i] ? (len && len[i] >= 0 ? (size_t)len[i] : strlen(src[i])) : 0;
+    char *all = src && n > 0 ? malloc(tot + 1) : NULL, *fixed = NULL;
+    if (all) { size_t at = 0; for (GLsizei i = 0; i < n; i++) if (src[i]) { size_t l = len && len[i] >= 0 ? (size_t)len[i] : strlen(src[i]); memcpy(all + at, src[i], l); at += l; } all[at] = 0; fixed = glsl_globals(all); }
+    if (fixed) {
+        static _Atomic int nfix; int k = atomic_fetch_add(&nfix, 1) + 1;
+        if (k <= 4 || !(k & (k - 1))) GLOG("glShaderSource: %d shader(s) set global variables in their declarations, which GLSL ES takes only from constants: those assignments run at the start of main", k);
+        const GLchar *one = fixed; FP_IN; r_(sh, 1, &one, NULL); FP_OUT;
+    } else { FP_IN; r_(sh, n, src, len); FP_OUT; }
+    free(fixed); free(all);
+}
 // A compressed format the system's driver lacks (the console's driver had BC): said once per format, the error kept for the game's glGetError
 HOOK(glCompressedTexImage2D, void, GLenum target, GLint level, GLenum fmt, GLsizei w, GLsizei h, GLint border, GLsizei size, const void *data) {
     REAL(glCompressedTexImage2D); if (!r_) return;
@@ -673,7 +738,6 @@ FWDV(glReadPixels, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, 
 FWDV(glReleaseShaderCompiler, (void), ())
 FWDV(glRenderbufferStorage, (GLenum t, GLenum f, GLsizei w, GLsizei h), (t, f, w, h))
 FWDV(glScissor, (GLint x, GLint y, GLsizei w, GLsizei h), (x, y, w, h))
-FWDV(glShaderSource, (GLuint s, GLsizei n, const GLchar *const *src, const GLint *len), (s, n, src, len))
 FWDV(glStencilFunc, (GLenum f, GLint r, GLuint m), (f, r, m))
 FWDV(glStencilMask, (GLuint m), (m))
 FWDV(glStencilOp, (GLenum a, GLenum b, GLenum c), (a, b, c))
