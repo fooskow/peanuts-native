@@ -87,7 +87,7 @@ jobs:
       - name: Games
         run: |
           set -euo pipefail
-          if [ -n "$GAMES_IN" ]; then G="$GAMES_IN"; else G="$(sed -n 's/^nxGames=//p' android/app/gradle.properties),010073401175E000"; fi
+          if [ -n "$GAMES_IN" ]; then G="$GAMES_IN"; else G="$(sed -n 's/^nxGames=//p' android/app/gradle.properties),010073401175E000,0100B3202490A000"; fi
           G="$(echo "$G" | tr ',' '\n' | awk 'NF && !seen[$0]++' | paste -sd, -)"
           echo "GAMES=$G" >> "$GITHUB_ENV"; echo "$(echo "$G" | tr ',' '\n' | wc -l) games"
       - name: Versions
@@ -96,7 +96,7 @@ jobs:
       - name: Checks (the profiles, the Unreal pak reader, the docs index)
         run: |
           set -euo pipefail
-          sh peanuts/scripts/check-profiles.sh 010073401175E000
+          sh peanuts/scripts/check-profiles.sh 010073401175E000 0100B3202490A000
           python3 dm/tools/tests/test_uepak_v9.py
           python3 dm/tools/tests/test_ue_cvar.py
       - name: On-device packer stage (CPython, Capstone, lz4, the translator, SPIRV-Tools)

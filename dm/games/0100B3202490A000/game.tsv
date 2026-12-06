@@ -1,0 +1,48 @@
+# Game profile of Windswept (Weird Beluga Studio; Switch, update 1.0.2 = v131072)
+# Format: see dm/games/README.md
+# GameMaker Studio 2: a native runner (main) whose game is game.win in the RomFS (FORM, bytecode 17, game speed 60, a 1366x768 default window) beside five audiogroup*.dat
+# banks and three attract movies (Attract1-3.mp4, nn::movie in subsdk1). It renders with OpenGL through EGL: main imports nine EGL functions (eglCreateWindowSurface and
+# eglSwapBuffers among them) and takes every GL function from eglGetProcAddress; NVIDIA's GL driver (subsdk0, NintendoSDK_OpenGL) is not loaded. SDK 18.3.2.
+# On Android the GL layer forwards the game's EGL and OpenGL to the system's EGL and OpenGL ES (dm/gfx/vk_android/vka_gl.c) and gives its window surface the launcher's
+# window. The runner writes its shaders as GLSL ES 1.00 text at run time, which OpenGL ES compiles as it is: no shader table.
+# Status: not run on a device yet; the memory values are the survey's guess (dm/games/profile_guess.py); see README.md
+
+# ---- Identity ----
+title_id	0100B3202490A000
+program_id	0100B3202490A000
+
+# ---- App ----
+name	Windswept
+ipa	Windswept.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v131072	1.0.2	main=b0a854d40ebe23aa9ab226a14b9cc57a	subsdk1=ca1378cdd05a63438ef12ee7fbd5ca9c	sdk=f118ae1c2e7728471aaf1a0d58484968
+package	v131072
+shader_versions	v131072
+
+# ---- Files ----
+# main imports the EGL functions only, so NVIDIA's GL driver (subsdk0, NintendoSDK_OpenGL) stays unloaded; subsdk1 is the movie player
+modules	main subsdk1 sdk
+romfs_marker	audiogroup4.dat
+# game.win is the runner's data file, .dat the audio banks and .mp4 the attract movies; none compresses
+zip_store	.dat:.mp4:.png:.win:.metallib
+
+# ---- Memory ----
+# main sets a heap of at most the pool − 64 MB: a 3328 MB heap region. The rewritten modules take about 55 MB, under the default 64 MB: no mem_used
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon
+sys_resource	0x0
+
+# ---- Frame rate ----
+# GameMaker steps its game once per frame at its game speed (game.win GEN8: 60), so the host holds the swaps to 60: the frame limit waits before each eglSwapBuffers
+fps_limit	60
+# No thermal_cap: at 30 this game would run at half speed (one step a frame), and a 2D frame leaves the GPU mostly idle
+
+# ---- Shader split ----
+# no NVN shaders: the runner's GLSL goes to the system's OpenGL ES at run time; the profile's NVN tables stay empty
+shader_groups	/=romfs
+shader_note	Windswept: no NVN shaders (GameMaker's runner writes GLSL ES 1.00 at run time, compiled by the system's OpenGL ES)
