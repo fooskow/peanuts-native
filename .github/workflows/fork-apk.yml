@@ -6,7 +6,7 @@ name: fork-apk
 
 on:
   push:
-    branches: [crash4, crash4-v2, crash4-v3]
+    branches: [crash4, crash4-v2, crash4-v3, crash4-v4]
   workflow_dispatch:
     inputs:
       games:
