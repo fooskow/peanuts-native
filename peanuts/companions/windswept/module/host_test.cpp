@@ -199,6 +199,13 @@ int main(int argc, char** argv) {
     unlink(100603);   // the M is picked up
     page("stage_s2_picked", room_of("s2"));
     if (g_pub["ws.page"].find("p:2:1:1:2:1:1:") == std::string::npos || g_pub["ws.page"].find(";2.7.") == std::string::npos) { std::printf("FAIL: Checkers and the M picked up do not show\n"); fails++; }
+    // the end of stage 2: the game moves stageNumber on before the room changes (1.0.5 then read row 5 for stage 2)
+    RVnum(rv[100001], 5);
+    page("stage_s2_end", room_of("s2"));
+    RVnum(rv[100002], 2);
+    page("map_w1", room_of("w1"));
+    if (g_pub["ws.page"].find(";2.3.3.0.1;") == std::string::npos) { std::printf("FAIL: stage 2 on the map does not read its own row\n"); fails++; }
+    RVnum(rv[100001], 14);
     page("stage_s14b1", room_of("s14b1"));
     RVnum(rv[100002], 13);
     page("map_w2", room_of("w2"));
