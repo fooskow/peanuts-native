@@ -85,23 +85,26 @@ struct Instance {
     int mode = 0, leader = 0;
     bool logged_shapes = false, logged_ids = false;
     int last_room = -2;
-    std::string last_leader_log, last_row_log;
+    std::string last_leader_log, last_row_log, last_trace;
+    int traces = 0;
     std::map<int, int> index_of;   // a stage's row in the game's arrays when it is not its room number
 };
 
+// To the host's log and to stderr: Peanuts Native sends the runtime's log to logcat only, while the
+// app's own log file (the one a player can send) is the game's stderr.
 void Log(const EdenDsmodHostApi& h, uint32_t level, const char* fmt, ...) {
-    if (!h.log) return;
     char buf[1024];
     va_list ap; va_start(ap, fmt); std::vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
     std::string m = std::string("[windswept] ") + buf;
-    h.log(h.userdata, level, m.c_str());
+    if (h.log) h.log(h.userdata, level, m.c_str());
+    std::fprintf(stderr, "%s\n", m.c_str());
 }
 
 // ---- State <-> key -------------------------------------------------------------------------
 
 struct PageState {
     int mode = 0;         // 0 stand-by, 1 stage, 2 world map
-    int world = 0, stage = 0, ch = 0, ready = 0;
+    int world = 0, stage = 0, ch = 0, ready = 0, live_ok = 1;
     std::vector<std::pair<int, StageLive>> stages;  // the world's stages
     int tot[5] = {0, 0, 0, 0, 0};   // collected: letters, moon, cloud, comet, sun
     int max[5] = {0, 0, 0, 0, 1};   // in the game
@@ -109,7 +112,7 @@ struct PageState {
 
 std::string Encode(const PageState& s) {
     char b[96];
-    std::snprintf(b, sizeof b, "module:ws:p:2:%d:%d:%d:%d:%d:", s.mode, s.world, s.stage, s.ch, s.ready);
+    std::snprintf(b, sizeof b, "module:ws:p:2:%d:%d:%d:%d:%d:", s.mode, s.world, s.stage, s.ch, s.ready + 2 * (1 - s.live_ok));
     std::string k = b;
     for (int i = 0; i < 5; i++) { std::snprintf(b, sizeof b, "%d/%d,", s.tot[i], s.max[i]); k += b; }
     k += ":";
@@ -125,6 +128,7 @@ bool Decode(const std::string& key, PageState& s) {
     if (std::strncmp(p, "module:ws:p:2:", 14) != 0) return false;
     p += 14;
     if (std::sscanf(p, "%d:%d:%d:%d:%d:", &s.mode, &s.world, &s.stage, &s.ch, &s.ready) != 5) return false;
+    s.live_ok = (s.ready & 2) ? 0 : 1; s.ready &= 1;
     for (int i = 0; i < 5 && p; i++) p = std::strchr(p, ':') ? std::strchr(p, ':') + 1 : nullptr;
     if (!p) return false;
     for (int i = 0; i < 5; i++) {
@@ -408,6 +412,11 @@ std::vector<uint8_t> Render(Assets& a, const PageState& s) {
         if (auto* t = Img(a, "sTurtle_Idle")) c.Draw(*t, 124, 153, 1, {255, 255, 255, 255}, true);
         if (!s.ready) OutlinedC(c, a, "WAITING FOR THE GAME", kLogicalW / 2, 200);
     }
+    if (s.ready && !s.live_ok) {   // the game's values are not readable: say so instead of showing an empty collection
+        const int tw = TextW(c, a, "NO LIVE DATA") + 10;
+        c.Pill(c.w - tw - 4, c.h - 17, tw, 14, ws::Hex(0xFFD8536A), kInk);
+        Txt(c, a, "NO LIVE DATA", c.w - tw + 1, c.h - 15, kWhite);
+    }
     return c.Scaled(kScale);
 }
 
@@ -501,6 +510,11 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
         s.ready = in->tables_ready ? 1 : 0;
         ws::Live& L = in->live;
         const bool ids = L.ResolveIds();
+        if (!ids || !L.GlobalVar(ws::Live::kArrShards)) {
+            const std::string tr = L.Trace();
+            if (tr != in->last_trace && in->traces < 40) { Log(*host, EDEN_DSMOD_LOG_INFO, "read path: %s", tr.c_str()); in->last_trace = tr; in->traces++; }
+        }
+        s.live_ok = ids && L.GlobalVar(ws::Live::kArrShards) ? 1 : 0;
         if (ids && !in->logged_ids) {
             in->logged_ids = true;
             Log(*host, EDEN_DSMOD_LOG_INFO, "globals found: stageNumber #%d, array_CometShards #%d, player #%d", L.Id(ws::Live::kStageNumber), L.Id(ws::Live::kArrShards), L.Id(ws::Live::kPlayer));

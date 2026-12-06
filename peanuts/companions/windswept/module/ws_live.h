@@ -82,6 +82,36 @@ public:
         return all;
     }
     bool BadName() const { return bad_name_; }
+    // Each step of reading array_CometShards, for the log: where the read stops.
+    std::string Trace() {
+        char b[512]; std::string t;
+        uint64_t name_ptr = 0; int32_t id = -1;
+        const uint64_t rec = base_ + 0x194D8C0;
+        const bool r1 = Read(rec, &name_ptr, 8), r2 = Read(rec + 8, &id, 4);
+        char nm[24] = {0}; const bool r3 = name_ptr && Read(name_ptr, nm, 18);
+        std::snprintf(b, sizeof b, "record %s name@%#llx %s '%.18s' id %d; ", (r1 && r2) ? "read" : "UNREADABLE", (unsigned long long)name_ptr, r3 ? "read" : "unreadable", nm, id);
+        t += b;
+        uint64_t g = 0; const bool r4 = Read(base_ + off_.global_ptr, &g, 8);
+        uint64_t map = 0, yy = 0; int32_t kind7c = -1;
+        if (g) { Read(g + 0x48, &map, 8); Read(g + 0x08, &yy, 8); Read(g + 0x7c, &kind7c, 4); }
+        std::snprintf(b, sizeof b, "global %s %#llx (map %#llx, yyvars %#llx, kind %d); ", r4 ? "ptr" : "UNREADABLE", (unsigned long long)g, (unsigned long long)map, (unsigned long long)yy, kind7c);
+        t += b;
+        if (map) {
+            struct { int32_t size, used, mask, grow; uint64_t elements; } m{};
+            Read(map, &m, sizeof m);
+            std::snprintf(b, sizeof b, "map size %d used %d mask %d elements %#llx; ", m.size, m.used, m.mask, (unsigned long long)m.elements);
+            t += b;
+        }
+        if (id >= 0 && g) {
+            const uint64_t v = InstanceVar(g, id);
+            RV r; const bool ok = Value(v, r);
+            std::snprintf(b, sizeof b, "var %#llx %s kind %u raw %#llx", (unsigned long long)v, ok ? "read" : "unreadable", r.kind, (unsigned long long)r.raw);
+            t += b;
+        }
+        int32_t room = -1; Read(base_ + off_.room_index, &room, 4);
+        std::snprintf(b, sizeof b, "; room %d", room);
+        return t + b;
+    }
     int Id(Var v) const { return ids_[v]; }
 
     int Room() {
