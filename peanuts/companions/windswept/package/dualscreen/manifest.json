@@ -1,0 +1,70 @@
+{
+  "format": 1,
+  "title_id": "0100B3202490A000",
+  "name": "Windswept collectibles hub",
+  "min_runtime": 16,
+  "requires_module": true,
+  "canvas_w": 1240,
+  "canvas_h": 1080,
+  "background": "#FF3E8FD8",
+  "module_tick_hidden": false,
+  "_about": "One page, drawn whole by the native module (module:ws:p:... keys carry the state): the game's own sprites and fonts, read from the player's romfs:/game.win at runtime. Nothing of the game ships in this package.",
+  "pages": [
+    {
+      "id": "main",
+      "widgets": [
+        {
+          "type": "image",
+          "rect": [
+            0,
+            0,
+            1240,
+            1080
+          ],
+          "src_bind": "ws.page"
+        },
+        {
+          "type": "rect",
+          "rect": [
+            0,
+            0,
+            1240,
+            1080
+          ],
+          "bg": "#FF3E8FD8",
+          "color": "#00000000",
+          "need_bind": "!module_ready",
+          "input_block": true
+        },
+        {
+          "type": "label",
+          "rect": [
+            620,
+            420,
+            0,
+            90
+          ],
+          "text": "WINDSWEPT 1.0.2 ONLY",
+          "align": "center",
+          "text_scale": 6,
+          "color": "#FFFFFFFF",
+          "need_bind": "!module_ready"
+        },
+        {
+          "type": "label",
+          "rect": [
+            620,
+            540,
+            0,
+            50
+          ],
+          "text": "This companion reads update 1.0.2 (v131072) of the game.",
+          "align": "center",
+          "text_scale": 3,
+          "color": "#FFFFFFFF",
+          "need_bind": "!module_ready"
+        }
+      ]
+    }
+  ]
+}

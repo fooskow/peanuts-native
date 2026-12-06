@@ -1,0 +1,46 @@
+# PEANUTS (fork): builds the Windswept collectibles hub (peanuts/companions/windswept) for Android and
+# publishes its .dsmod.zip as a release of this fork. The package holds only the companion's own code
+# and manifest: the game's pictures are read from the player's own game at runtime.
+name: windswept-companion
+
+on:
+  push:
+    branches: [crash4-v4]
+    paths: ['peanuts/companions/windswept/**', '.github/workflows/windswept-companion.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  companion:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Module (Android arm64)
+        run: |
+          set -euo pipefail
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          CXX="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++"
+          "$CXX" --version | head -1
+          cd peanuts/companions/windswept
+          "$CXX" -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -static-libstdc++ -Wall -Wextra -Wno-unused-parameter \
+            -I module -I ../../../dm/peanuts/rt/mods module/0100B3202490A000.cpp -o "$RUNNER_TEMP/0100B3202490A000.so" -s -Wl,--gc-sections
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" --dyn-syms "$RUNNER_TEMP/0100B3202490A000.so" | grep -E "eden_dsmod_get_(module|extensions)"
+      - name: Package
+        run: |
+          set -euo pipefail
+          python3 peanuts/companions/windswept/build_package.py "$RUNNER_TEMP/0100B3202490A000.so" "$RUNNER_TEMP/out" "1.0.$GITHUB_RUN_NUMBER"
+          ls -l "$RUNNER_TEMP/out"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="windswept-hub-$GITHUB_RUN_NUMBER"
+          gh release create "$TAG" "$RUNNER_TEMP"/out/*.dsmod.zip --target "$GITHUB_SHA" --title "Windswept collectibles hub (test $GITHUB_RUN_NUMBER)" \
+            --notes "Dual-screen companion for Windswept 1.0.2, built from \`${GITHUB_SHA::12}\`. Install it in Peanuts Native: Settings › Library › Dual-screen companions › Install from file. Contains no game data."

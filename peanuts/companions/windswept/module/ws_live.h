@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Reads Windswept's live state out of the running game: its GameMaker (YYC) global variables.
+//
+// How the runner keeps them (main of build B0A854D40EBE23AA, read from its code):
+//   - g_pGlobal, the global instance, is a pointer at main+0x2186EA8 (GOT slot main+0x191BC40,
+//     the scope every global access loads: gml_Script_collectible_Save, gml_Script_stage_Name).
+//   - A YYC variable reference is a record {const char* name; int32 id} (YYVAR); the runner fills
+//     id in at start-up. The module checks each record's name before it trusts its id.
+//   - The instance's variables are a hash map at +0x48 (the runner's lookup, main+0x10CBB80):
+//     {int32 size; int32 used; int32 mask; int32 grow; Element* elements}, an Element is
+//     {RValue* value; int32 key; uint32 hash} with hash = (id + 1) & 0x7FFFFFFF, linear probing.
+//     Its yyvars array (+0x08) is used instead when it is set (main+0x10CCFE4).
+//   - An RValue is {8-byte value; uint32 flags; uint32 kind}; kind 0 real, 2 array, 7 int32,
+//     10 int64, 13 bool. An array is {...; RValue* items at +0x08; int32 length at +0x24}
+//     (array_length, main+0x1044070; array element store, main+0xF835C0).
+//   - The current room index is an int32 at main+0x2187250 (the builtin "room" getter,
+//     main+0x11E59E0).
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "dsmod_module_abi.h"
+
+namespace ws {
+
+struct LiveOffsets {
+    uint64_t global_ptr = 0x2186EA8;
+    uint64_t room_index = 0x2187250;
+};
+
+class Live {
+public:
+    enum Var {
+        kStageNumber, kHudStageNumber, kPlayerCharacter, kPlayerTeamOrder,
+        kArrShards, kArrMoon, kArrCloud, kArrComet, kSunCoin, kCoins, kIsOverworld, kInBonus,
+        kVarCount
+    };
+
+    void SetHost(const EdenDsmodHostApi* host) { h_ = host; base_ = host ? host->main_base : 0; }
+    void Reset(const EdenDsmodHostApi* host) {
+        h_ = host; base_ = host ? host->main_base : 0; ids_ok_ = false;
+        for (auto& i : ids_) i = -1;
+    }
+
+    // Resolves the YYVAR ids (once they are filled in by the runner). True when all are known.
+    bool ResolveIds() {
+        if (ids_ok_) return true;
+        static const struct { uint64_t off; const char* name; } kVars[kVarCount] = {
+            {0x195A690, "stageNumber"},      {0x19530B0, "HUD_StageNumber"},
+            {0x1957980, "player_Character"}, {0x1957DF0, "player_TeamOrder"},
+            {0x194D8C0, "array_CometShards"}, {0x194D940, "array_MoonCoins"},
+            {0x194D8A0, "array_CloudCoins"},  {0x194D8B0, "array_CometCoins"},
+            {0x194F410, "collected_SunCoin"}, {0x194F270, "coins"},
+            {0x1954950, "isOverworldRoom"},   {0x1954880, "isInBonusStage"},
+        };
+        bool all = true;
+        for (int i = 0; i < kVarCount; i++) {
+            if (ids_[i] >= 0) continue;
+            uint64_t name_ptr = 0; int32_t id = -1;
+            if (!Read(base_ + kVars[i].off, &name_ptr, 8) || !Read(base_ + kVars[i].off + 8, &id, 4)) { all = false; continue; }
+            char buf[40] = {0};
+            const size_t n = std::strlen(kVars[i].name) + 1;
+            if (!Read(name_ptr, buf, n) || std::memcmp(buf, kVars[i].name, n) != 0) { bad_name_ = true; all = false; continue; }
+            if (id < 0) { all = false; continue; }
+            ids_[i] = id;
+        }
+        ids_ok_ = all;
+        return all;
+    }
+    bool BadName() const { return bad_name_; }
+    int Id(Var v) const { return ids_[v]; }
+
+    int Room() {
+        int32_t r = -1;
+        if (!Read(base_ + off_.room_index, &r, 4)) return -1;
+        return r;
+    }
+
+    // The RValue address of a global variable, 0 when there is none (yet).
+    uint64_t GlobalVar(Var v) {
+        if (ids_[v] < 0) return 0;
+        uint64_t g = 0;
+        if (!Read(base_ + off_.global_ptr, &g, 8) || !g) return 0;
+        return InstanceVar(g, ids_[v]);
+    }
+
+    uint64_t InstanceVar(uint64_t inst, int32_t id) {
+        uint64_t map = 0, yyvars = 0;
+        Read(inst + 0x48, &map, 8);
+        if (map) {
+            struct { int32_t size, used, mask, grow; uint64_t elements; } m;
+            if (!Read(map, &m, sizeof m) || !m.elements || m.mask <= 0 || m.size <= 0 || m.size > (1 << 24)) return 0;
+            const uint32_t hash = uint32_t(id + 1) & 0x7FFFFFFFu;
+            uint32_t idx = hash & uint32_t(m.mask);
+            for (int probe = 0; probe < m.size; probe++) {
+                struct { uint64_t value; int32_t key; uint32_t hash; } e;
+                if (!Read(m.elements + uint64_t(idx) * 16, &e, 16)) return 0;
+                if (e.hash == 0) return 0;
+                if (e.hash == hash) return e.value;
+                idx = (idx + 1) & uint32_t(m.mask);
+            }
+            return 0;
+        }
+        if (Read(inst + 0x08, &yyvars, 8) && yyvars) return yyvars + uint64_t(id) * 16;
+        return 0;
+    }
+
+    struct RV { double num = NAN; uint64_t raw = 0; uint32_t kind = 0xffffff; };
+    bool Value(uint64_t addr, RV& out) {
+        if (!addr) return false;
+        struct { uint64_t v; uint32_t flags, kind; } r;
+        if (!Read(addr, &r, 16)) return false;
+        out.raw = r.v; out.kind = r.kind & 0xffffff;
+        double d; std::memcpy(&d, &r.v, 8);
+        switch (out.kind) {
+        case 0: case 13: out.num = d; break;
+        case 7: out.num = (double)(int32_t)r.v; break;
+        case 10: out.num = (double)(int64_t)r.v; break;
+        default: out.num = NAN; break;
+        }
+        return true;
+    }
+    double Number(Var v, double fallback = NAN) {
+        RV r; if (!Value(GlobalVar(v), r) || std::isnan(r.num)) return fallback;
+        return r.num;
+    }
+    // Elements of an array RValue: their RValue addresses (empty when it is not an array).
+    std::vector<uint64_t> Items(uint64_t rvalue_addr, int max_len = 512) {
+        std::vector<uint64_t> out;
+        RV r; if (!Value(rvalue_addr, r) || r.kind != 2 || !r.raw) return out;
+        uint64_t items = 0; int32_t len = 0;
+        if (!Read(r.raw + 0x08, &items, 8) || !Read(r.raw + 0x24, &len, 4)) return out;
+        if (!items || len <= 0 || len > max_len) return out;
+        out.reserve(len);
+        for (int i = 0; i < len; i++) out.push_back(items + uint64_t(i) * 16);
+        return out;
+    }
+    // One stage's flags in a per-stage array: a nested array gives a bit per element (truthy =
+    // collected), a number gives one bit. Returns the element count (0: no such stage).
+    int StageBits(Var v, int stage, uint32_t& bits) {
+        bits = 0;
+        auto rows = Items(GlobalVar(v));
+        if (stage < 0 || stage >= (int)rows.size()) return 0;
+        auto inner = Items(rows[stage], 32);
+        if (!inner.empty()) {
+            for (size_t k = 0; k < inner.size() && k < 32; k++) {
+                RV e; if (Value(inner[k], e) && !std::isnan(e.num) && e.num > 0.5) bits |= 1u << k;
+            }
+            return (int)inner.size();
+        }
+        RV e; if (!Value(rows[stage], e)) return 0;
+        if (!std::isnan(e.num) && e.num > 0.5) bits = 1;
+        return 1;
+    }
+    // A short description of a global's shape for the log (first sample, and on change).
+    std::string Shape(Var v) {
+        uint64_t a = GlobalVar(v);
+        RV r; if (!Value(a, r)) return "absent";
+        if (r.kind != 2) return "kind " + std::to_string(r.kind) + " = " + (std::isnan(r.num) ? std::string("?") : std::to_string(r.num));
+        auto rows = Items(a);
+        std::string s = "array[" + std::to_string(rows.size()) + "]";
+        for (size_t i = 0; i < rows.size() && i < 4; i++) {
+            auto in = Items(rows[i], 64);
+            RV e; Value(rows[i], e);
+            s += in.empty() ? (" " + std::to_string(i) + ":k" + std::to_string(e.kind)) : (" " + std::to_string(i) + ":[" + std::to_string(in.size()) + "]");
+        }
+        return s;
+    }
+
+private:
+    bool Read(uint64_t a, void* out, size_t n) {
+        if (!h_ || !h_->read_memory || !a) return false;
+        return h_->read_memory(h_->userdata, a, out, n) != 0;
+    }
+    const EdenDsmodHostApi* h_ = nullptr;
+    uint64_t base_ = 0;
+    LiveOffsets off_;
+    int32_t ids_[kVarCount];
+    bool ids_ok_ = false, bad_name_ = false;
+};
+
+} // namespace ws
