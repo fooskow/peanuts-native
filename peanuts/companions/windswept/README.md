@@ -18,13 +18,16 @@ the room index. Its head comment gives every address and the code it was read fr
 these arrays when the HUD's pick-up animation ends (`gml_Script_collectible_Save`, from
 `gml_Object_oStage_Step_2` and `gml_Script_setGUI`), indexed by `stageNumber`.
 
-The leader is the instance the game controls (global `player`, a reference resolved through the
-runner's id map), read by its own `isDuck` / `isTurtle` (`gml_Script_player_TagTeam` swaps it).
-1.0 read the global `player_Character`, which a tag swap does not change.
+The game writes those arrays when a stage is finished (the owner's test: Moon Coins and letters
+show up at the end of the stage, not when picked up). So during a stage the module also walks the
+runner's instances (its id map) and watches the room's collectibles (oCometShard by its
+coinNumber, oMoonCoin for its bonus room sNbK, oCloudCoin, oCometCoin): one alive a moment ago and
+gone now, in the same room, was picked up. Many gone at once is the room ending or restarting, and
+then whatever is back in the room counts as not picked up.
 
-`module/ws_gm.h` reads pictures and fonts from the player's own `romfs:/game.win` at runtime:
-texture pages are bzip2 + GameMaker's QOI ("2zoq"), decoded by `ws_bz2.h` and `ws_gm.h`. How many
-of each item a stage holds comes from its rooms (`sN`, `sNbK`).
+The leader is the player instance (oPlayer1 / oPlayer2) whose isCompanion is false, by its isDuck /
+isTurtle; gml_Script_tradeControl flips isCompanion on a swap. Neither the global player_Character
+nor the team order array_Characters follows a swap (the owner's tests of 1.0 to 1.0.4).
 
 Nothing of the game is in the package, and this source holds no game data.
 
@@ -48,12 +51,12 @@ g++ -std=c++17 -I module -I ../../../dm/peanuts/rt/mods module/0100B3202490A000.
 
 ## State
 
-1.0 ran on the AYN Thor (the owner's test): the pages followed the stage and the room, the
-collectibles did not change while playing, the leader did not follow a tag swap and its portrait
-(`sGUI_SoulLink_*`, a silhouette) read as a dark blot. 1.1 reads the leader as above, draws its idle
-sprite instead, reads a stage's row by `stageNumber` (learned per stage when it is not the room's
-number), accepts string values, and logs: the shapes of the arrays once, the stage's row each time
-it changes, and what the leader was read from. Not yet run on a device.
+The owner's tests on the AYN Thor: the pages follow the room and the stage, the reads of the
+globals work (1.0.3's log: four per-stage arrays of 100 rows, letters and Moon Coins nested);
+collectibles show only once a stage is finished and the leader never followed a swap, both up to
+1.0.4. 1.0.5 adds the room watch and reads the leader from the player instances; its log lines
+("room sN: alive letters ...; picked up this visit ...", "leader ...: oPlayer1 #... isCompanion
+...") say what it sees.
 
 Not yet: hiding the main screen's collectible HUD while the companion shows it.
 

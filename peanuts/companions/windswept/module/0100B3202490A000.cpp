@@ -70,7 +70,13 @@ struct Assets {
     ws::Font menu;
     std::vector<ws::StageTotals> totals;
     std::vector<std::string> rooms;
+    int obj[6] = {-1, -1, -1, -1, -1, -1};   // oCometShard, oMoonCoin, oCloudCoin, oCometCoin, oPlayer1, oPlayer2
 };
+
+enum { kObjShard, kObjMoon, kObjCloud, kObjComet, kObjP1, kObjP2 };
+
+// A collectible instance seen alive in the room being played.
+struct Seen { int obj = -1, number = -1; bool collected_before = false; };
 
 struct Instance {
     EdenDsmodHostApi host{};
@@ -88,7 +94,16 @@ struct Instance {
     int last_room = -2;
     std::string last_leader_log, last_row_log, last_trace, last_raw;
     int traces = 0;
+    uint64_t reads = 0;
     std::map<int, int> index_of;   // a stage's row in the game's arrays when it is not its room number
+    int obj[6] = {-1, -1, -1, -1, -1, -1};
+    // This visit of a stage: what was picked up and is not in the game's arrays yet (the game
+    // writes them when the stage is finished: the owner's test of 1.0.4)
+    int run_stage = 0, run_room = -1;
+    std::map<uint64_t, Seen> alive;        // collectibles alive in the current room, by instance
+    StageLive run;                         // picked up during this visit
+    int shard_min = 99;                    // the lowest coinNumber seen: 0-based or 1-based letters
+    std::string last_scan_log;
 };
 
 // To the host's log and to stderr: Peanuts Native sends the runtime's log to logcat only, while the
@@ -188,6 +203,8 @@ bool LoadAssets(Assets& a, const EdenDsmodHostApi* host) {
     const bool font = a.gm.LoadFont("fMenu", a.menu);
     a.totals = a.gm.StageTable();
     a.rooms = a.gm.Rooms();
+    const char* objs[6] = {"oCometShard", "oMoonCoin", "oCloudCoin", "oCometCoin", "oPlayer1", "oPlayer2"};
+    for (int i = 0; i < 6; i++) a.obj[i] = a.gm.ObjectIndex(objs[i]);
     a.gm.Trim();   // the decoded texture pages (tens of MB) are not needed any more
     a.ok = font;
     Log(*host, EDEN_DSMOD_LOG_INFO, "game.win: %zu rooms, %zu pictures (%d missing), idle frames %zu/%zu, font %s", a.rooms.size(), a.img.size(), missing,
@@ -450,27 +467,86 @@ void* Create(const EdenDsmodHostApi* host, const char*) {
 
 void Destroy(void* p) { delete static_cast<Instance*>(p); }
 
-// The leader: the team order, array_Characters, whose first name is the one in front
-// (gml_Script_player_TagTeam reorders it on a swap; the 1.1 log shows it holds two strings).
-// The controlled instance and the global player_Character are kept as fall-backs.
+// The leader: the player instance that is not the companion (oPlayer1 / oPlayer2, their own
+// isCompanion; gml_Script_tradeControl flips it on a swap), by its isDuck / isTurtle. Falls back
+// to the team order (array_Characters[0]) and the global player_Character.
 int Leader(Instance* in, std::string& why) {
     ws::Live& L = in->live;
+    char b[240]; why.clear();
+    int found = -1;
+    if (in->obj[kObjP1] >= 0) {
+        L.ForEachInstance([&](uint64_t inst, int object, int id) {
+            if (object != in->obj[kObjP1] && object != in->obj[kObjP2]) return true;
+            const double comp = L.InstanceNumber(inst, ws::Live::kIsCompanion), ctl = L.InstanceNumber(inst, ws::Live::kHasControl);
+            const double d = L.InstanceNumber(inst, ws::Live::kIsDuck), t = L.InstanceNumber(inst, ws::Live::kIsTurtle);
+            std::snprintf(b, sizeof b, "%soPlayer%d #%d isCompanion %g hasControl %g isDuck %g isTurtle %g", why.empty() ? "" : "; ", object == in->obj[kObjP1] ? 1 : 2, id, comp, ctl, d, t);
+            why += b;
+            const bool leads = !std::isnan(comp) ? comp < 0.5 : (!std::isnan(ctl) && ctl > 0.5);
+            if (leads && found < 0) {
+                if (!std::isnan(t) && t > 0.5) found = 1;
+                else if (!std::isnan(d) && d > 0.5) found = 0;
+            }
+            return true;
+        });
+    }
+    if (found >= 0) return found;
     auto ord = L.Items(L.GlobalVar(ws::Live::kArrCharacters), 8);
     const std::string first = ord.empty() ? std::string() : L.Text(ord[0]);
-    const std::string second = ord.size() > 1 ? L.Text(ord[1]) : std::string();
-    const uint64_t inst = L.InstanceOf(L.GlobalVar(ws::Live::kPlayer));
-    const double d = L.InstanceNumber(inst, ws::Live::kIsDuck), t = L.InstanceNumber(inst, ws::Live::kIsTurtle);
-    const double g = L.Number(ws::Live::kPlayerCharacter);
-    char b[200];
-    std::snprintf(b, sizeof b, "array_Characters ['%s', '%s'], player instance %#llx (isDuck %g isTurtle %g), global player_Character %g",
-                  first.c_str(), second.c_str(), (unsigned long long)inst, d, t, g);
-    why = b;
+    std::snprintf(b, sizeof b, "%sarray_Characters[0] '%s'", why.empty() ? "no player instance; " : "; ", first.c_str());
+    why += b;
     auto is = [](const std::string& s, const char* w) { std::string a; for (char c : s) a += (char)std::tolower((unsigned char)c); return a.find(w) != std::string::npos; };
-    if (is(first, "turtle") || is(first, "checker")) return 1;
-    if (is(first, "duck") || is(first, "marble")) return 0;
-    if (!std::isnan(t) && t > 0.5) return 1;
-    if (!std::isnan(d) && d > 0.5) return 0;
+    if (is(first, "turtle")) return 1;
+    if (is(first, "duck")) return 0;
+    const double g = L.Number(ws::Live::kPlayerCharacter);
     return !std::isnan(g) && g > 0.5 ? 1 : 0;
+}
+
+// The collectibles of the room being played: one alive a moment ago and gone now, in the same
+// room, was picked up. The letters carry their coinNumber; a Moon Coin is its bonus room's (sNbK).
+void ScanRoom(Instance* in, int room, int stage, int bonus) {
+    ws::Live& L = in->live;
+    if (stage != in->run_stage) { in->run_stage = stage; in->run = StageLive{}; in->alive.clear(); in->run_room = room; }
+    if (room != in->run_room) { in->alive.clear(); in->run_room = room; }
+    std::map<uint64_t, Seen> now;
+    L.ForEachInstance([&](uint64_t inst, int object, int) {
+        int kind = -1;
+        for (int k = kObjShard; k <= kObjComet; k++) if (object >= 0 && object == in->obj[k]) kind = k;
+        if (kind < 0) return true;
+        Seen sn; sn.obj = kind;
+        if (kind == kObjShard) {
+            const double n = L.InstanceNumber(inst, ws::Live::kCoinNumber);
+            if (!std::isnan(n)) { sn.number = (int)n; in->shard_min = std::min(in->shard_min, sn.number); }
+        }
+        const double c = L.InstanceNumber(inst, ws::Live::kCollected);
+        sn.collected_before = !std::isnan(c) && c > 0.5;
+        now[inst] = sn;
+        return true;
+    });
+    // A pick-up takes one collectible at a time. Many gone at once is the room ending or starting
+    // again (a death, a restart): nothing is marked then, and whatever is back in the room is not
+    // picked up any more (the game puts back what this visit had not saved yet).
+    int gone = 0, appeared = 0;
+    for (auto& [inst, sn] : in->alive) if (!now.count(inst)) gone++;
+    for (auto& [inst, sn] : now) if (!in->alive.count(inst)) appeared++;
+    const bool reset = gone >= 2 && (now.empty() || appeared > 0);
+    auto bit = [&](const Seen& sn, bool set) {
+        uint32_t m = 0; int* flag = nullptr;
+        switch (sn.obj) {
+        case kObjShard: { const int idx = sn.number - (in->shard_min >= 1 ? 1 : 0); if (idx >= 0 && idx < 5) m = 1u << idx; break; }
+        case kObjMoon: if (bonus > 0 && bonus <= 8) m = 1u << (bonus - 1); break;
+        case kObjCloud: flag = &in->run.cloud; break;
+        case kObjComet: flag = &in->run.comet; break;
+        }
+        uint32_t* bits = sn.obj == kObjShard ? &in->run.shards : (sn.obj == kObjMoon ? &in->run.moon : nullptr);
+        if (bits) *bits = set ? (*bits | m) : (*bits & ~m);
+        if (flag) *flag = set ? 1 : 0;
+    };
+    if (reset) {
+        for (auto& [inst, sn] : now) if (!sn.collected_before) bit(sn, false);
+    } else {
+        for (auto& [inst, sn] : in->alive) if (!now.count(inst) && !sn.collected_before) bit(sn, true);
+    }
+    in->alive.swap(now);
 }
 
 StageLive ReadStage(ws::Live& L, int row) {
@@ -492,6 +568,7 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
             if (in->assets->tried && in->assets->ok) {
                 std::lock_guard<std::mutex> g2(in->tables_mu);
                 in->totals = in->assets->totals; in->rooms = in->assets->rooms;
+                for (int i = 0; i < 6; i++) in->obj[i] = in->assets->obj[i];
                 in->idle_frames[0] = std::max<int>(1, (int)in->assets->anim["sDuck_Idle"].size());
                 in->idle_frames[1] = std::max<int>(1, (int)in->assets->anim["sTurtle_Idle"].size());
                 in->tables_ready = true;
@@ -505,7 +582,7 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
             host->publish_text(host->userdata, "ws.hero", hk);
         }
         host->publish_i64(host->userdata, "ws.hero_on", hero ? 1 : 0);
-        if (in->ticks % 6 != 1 && !in->last_key.empty()) {   // the game itself is read 10 times a second
+        if (in->ticks % 12 != 1 && !in->last_key.empty()) {   // the game itself is read 5 times a second (a pass walks every instance)
             host->publish_text(host->userdata, "ws.page", in->last_key.c_str());
             return;
         }
@@ -528,8 +605,9 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
         if (s.ready && room >= 0 && room < (int)in->rooms.size()) rn = in->rooms[room];
         int room_stage = 0;
         if (rn.size() > 1 && rn[0] == 's' && rn[1] >= '0' && rn[1] <= '9') room_stage = std::atoi(rn.c_str() + 1);
-        std::string why;
-        s.ch = in->leader = Leader(in, why);
+        std::string why = in->last_leader_log;
+        if (++in->reads % 2 == 1) in->leader = Leader(in, why);   // the leader twice a second
+        s.ch = in->leader;
         if (why != in->last_leader_log) {
             Log(*host, EDEN_DSMOD_LOG_INFO, "leader %s: %s", s.ch == 1 ? "Checkers" : "Marbles", why.c_str());
             in->last_leader_log = why;
@@ -548,12 +626,17 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
             s.stage = WorldOf(sel) == s.world ? sel : 0;
         }
         in->mode = s.mode;
+        int bonus = 0;
+        if (room_stage > 0) { const size_t bpos = rn.find('b'); if (bpos != std::string::npos) bonus = std::atoi(rn.c_str() + bpos + 1); }
+        if (s.mode == 1 && s.ready) ScanRoom(in, room, room_stage, bonus);
+        else if (s.mode != 1) { in->run_stage = 0; in->run = StageLive{}; in->alive.clear(); }
         auto row_of = [&](int st) { auto it = in->index_of.find(st); return it != in->index_of.end() ? it->second : st; };
         const int max_stage = s.ready ? (int)in->totals.size() : 0;
         for (int st = 1; st < max_stage; st++) {
             const ws::StageTotals& t = in->totals[st];
             if (!t.exists) continue;
-            const StageLive l = ReadStage(L, row_of(st));
+            StageLive l = ReadStage(L, row_of(st));
+            if (st == in->run_stage) { l.shards |= in->run.shards; l.moon |= in->run.moon; l.cloud |= in->run.cloud; l.comet |= in->run.comet; }
             if (t.shards) { s.tot[0] += std::min(Bits(l.shards & 31), 5); s.max[0] += 5; }
             if (t.moon) { s.tot[1] += std::min(Bits(l.moon), t.moon); s.max[1] += t.moon; }
             if (t.cloud) { s.tot[2] += l.cloud; s.max[2] += 1; }
@@ -579,6 +662,12 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
             std::snprintf(b, sizeof b, "stage %d (row %d, stageNumber %d): letters %#x, moon %#x, cloud %d, comet %d", s.stage, row, game_stage, l.shards, l.moon, l.cloud, l.comet);
             const std::string raw = L.RawRow(ws::Live::kArrShards, row) + " " + L.RawRow(ws::Live::kArrMoon, row) + " " + L.RawRow(ws::Live::kArrCloud, row) + " " + L.RawRow(ws::Live::kArrComet, row);
             if (raw != in->last_raw) { Log(*host, EDEN_DSMOD_LOG_INFO, "stage %d raw rows: %s", s.stage, raw.c_str()); in->last_raw = raw; }
+            int ns = 0, nm = 0, nc = 0, nk = 0;
+            for (auto& [i, sn] : in->alive) { (void)i; ns += sn.obj == kObjShard; nm += sn.obj == kObjMoon; nc += sn.obj == kObjCloud; nk += sn.obj == kObjComet; }
+            char sb[200];
+            std::snprintf(sb, sizeof sb, "room %s: alive letters %d moon %d cloud %d comet %d; picked up this visit: letters %#x moon %#x cloud %d comet %d (coinNumber min %d)",
+                          rn.c_str(), ns, nm, nc, nk, in->run.shards, in->run.moon, in->run.cloud, in->run.comet, in->shard_min);
+            if (sb != in->last_scan_log) { Log(*host, EDEN_DSMOD_LOG_INFO, "%s", sb); in->last_scan_log = sb; }
             if (b != in->last_row_log) { Log(*host, EDEN_DSMOD_LOG_INFO, "%s", b); in->last_row_log = b; }
         }
         if (room != in->last_room) {

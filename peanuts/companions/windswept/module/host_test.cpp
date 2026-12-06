@@ -85,6 +85,7 @@ int main(int argc, char** argv) {
         {0x194D8A0, "array_CloudCoins", 100007}, {0x194D8B0, "array_CometCoins", 100008}, {0x194F410, "collected_SunCoin", 100009},
         {0x194F270, "coins", 100010}, {0x1954950, "isOverworldRoom", 100011}, {0x1954880, "isInBonusStage", 100012},
         {0x1957890, "player", 100013}, {0x1954710, "isDuck", 100014}, {0x1954BC0, "isTurtle", 100015}, {0x194D890, "array_Characters", 100016},
+        {0x194F230, "coinNumber", 100017}, {0x1954650, "isCompanion", 100018}, {0x1952BF0, "hasControl", 100019}, {0x194F3D0, "collected", 100020},
     };
     // The global instance and its variable map (64 slots).
     const uint64_t global = Alloc(0x100), map = Alloc(0x20), elements = Alloc(16 * 64);
@@ -112,7 +113,7 @@ int main(int argc, char** argv) {
     RVarr(rv[100005], sh); RVarr(rv[100006], mo); RVarr(rv[100007], cl); RVarr(rv[100008], co);
     {
         uint64_t arr = Array(2);
-        const char* names[2] = {"Turtle", "Duck"};
+        const char* names[2] = {"Duck", "Turtle"};   // the team order says Marbles: the instances must win
         for (int k = 0; k < 2; k++) {
             uint64_t txt = Alloc(16), ref = Alloc(16); std::strcpy((char*)At(txt), names[k]); W64(ref, txt);
             uint64_t e = *(uint64_t*)At(arr + 8) + 16 * k; W64(e, ref); W32(e + 8, 0); W32(e + 12, 1);
@@ -120,18 +121,35 @@ int main(int argc, char** argv) {
         RVarr(rv[100016], arr);
     }
     RVnum(rv[100003], 0);   // the global says Marbles; the controlled instance (by its id) is Checkers
-    {
-        const uint64_t inst = Alloc(0x100), imap = Alloc(0x20), iel = Alloc(16 * 16), turtle = Alloc(16), duck = Alloc(16);
+    // Instances: an id map of 64 buckets; each instance has its variable map, object index and flags.
+    const uint64_t buckets = Alloc(16 * 64);
+    W64(kBase + 0x216BA58, buckets); W32(kBase + 0x216BA58 + 8, 63);
+    auto make = [&](int id, int object, std::vector<std::pair<int, double>> vars) {
+        const uint64_t inst = Alloc(0x100), imap = Alloc(0x20), iel = Alloc(16 * 16), node = Alloc(0x20);
         W64(inst + 0x48, imap); W32(imap, 16); W32(imap + 8, 15); W64(imap + 0x10, iel);
-        auto put = [&](int id, uint64_t r) { uint32_t h = uint32_t(id + 1) & 0x7FFFFFFF, i = h & 15; while (*(uint32_t*)At(iel + i * 16 + 12)) i = (i + 1) & 15;
-            W64(iel + i * 16, r); W32(iel + i * 16 + 8, id); W32(iel + i * 16 + 12, h); };
-        RVnum(turtle, 1); RVnum(duck, 0); put(100015, turtle); put(100014, duck);
-        // the id map: 8 buckets, one node for id 100123
-        const uint64_t buckets = Alloc(16 * 8), node = Alloc(0x20);
-        W64(kBase + 0x216BA58, buckets); W32(kBase + 0x216BA58 + 8, 7);
-        W64(buckets + (100123 & 7) * 16, node); W64(node + 8, 0); W32(node + 0x10, 100123); W64(node + 0x18, inst);
-        W64(rv[100013], 100123); W32(rv[100013] + 8, 0); W32(rv[100013] + 12, 15);   // a reference to instance 100123
-    }
+        W32(inst + 0xB8, 0); W32(inst + 0xC0, (uint32_t)object);
+        for (auto& [vid, val] : vars) {
+            uint64_t r = Alloc(16); RVnum(r, val);
+            uint32_t h = uint32_t(vid + 1) & 0x7FFFFFFF, i = h & 15; while (*(uint32_t*)At(iel + i * 16 + 12)) i = (i + 1) & 15;
+            W64(iel + i * 16, r); W32(iel + i * 16 + 8, (uint32_t)vid); W32(iel + i * 16 + 12, h);
+        }
+        const uint64_t slot = buckets + uint64_t(id & 63) * 16;
+        W64(node + 8, *(uint64_t*)At(slot)); W32(node + 0x10, (uint32_t)id); W64(node + 0x18, inst); W64(slot, node);
+        return inst;
+    };
+    auto unlink = [&](int id) {   // the instance is destroyed: out of the id map
+        const uint64_t slot = buckets + uint64_t(id & 63) * 16;
+        uint64_t prev = 0, n = *(uint64_t*)At(slot);
+        while (n) {
+            if (*(int32_t*)At(n + 0x10) == id) { uint64_t nx = *(uint64_t*)At(n + 8); if (prev) W64(prev + 8, nx); else W64(slot, nx); return; }
+            prev = n; n = *(uint64_t*)At(n + 8);
+        }
+    };
+    // oPlayer1 (Marbles) is the companion, oPlayer2 (Checkers) leads
+    make(100500, 697, {{100018, 1}, {100014, 1}, {100015, 0}});
+    make(100501, 698, {{100018, 0}, {100014, 0}, {100015, 1}});
+    // stage 2's letters C, O, M (coinNumber 1..3), alive and not collected before; its row says 0x3
+    for (int k = 1; k <= 3; k++) make(100600 + k, 266, {{100017, double(k)}, {100020, 0}});
 
     EdenDsmodHostApi host{};
     host.abi_version = EDEN_DSMOD_MODULE_ABI_VERSION; host.struct_size = sizeof host; host.abi_hash = EDEN_DSMOD_MODULE_ABI_HASH;
@@ -178,6 +196,9 @@ int main(int argc, char** argv) {
     };
     page("standby", room_of("sTitle"));
     page("stage_s2", room_of("s2"));
+    unlink(100603);   // the M is picked up
+    page("stage_s2_picked", room_of("s2"));
+    if (g_pub["ws.page"].find("p:2:1:1:2:1:1:") == std::string::npos || g_pub["ws.page"].find(";2.7.") == std::string::npos) { std::printf("FAIL: Checkers and the M picked up do not show\n"); fails++; }
     page("stage_s14b1", room_of("s14b1"));
     RVnum(rv[100002], 13);
     page("map_w2", room_of("w2"));

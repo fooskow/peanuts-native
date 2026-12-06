@@ -21,6 +21,8 @@
 //     iterator's set-up, main+0x10FAC24). An instance keeps its variables as the global does.
 //   - A reference RValue (kind 15) holds the id in its low 32 bits; a kind 6 one a pointer.
 //   - A string RValue (kind 1) points to {const char* text; ...}.
+//   - An instance's object index is an int32 at +0xC0 (the builtin "object_index" getter,
+//     main+0x11E9220), its flags an uint32 at +0xB8 (instance_exists skips 0x100003 there).
 #pragma once
 #include <cmath>
 #include <cstdint>
@@ -45,6 +47,7 @@ public:
         kStageNumber, kHudStageNumber, kPlayerCharacter, kPlayerTeamOrder,
         kArrShards, kArrMoon, kArrCloud, kArrComet, kSunCoin, kCoins, kIsOverworld, kInBonus,
         kPlayer, kIsDuck, kIsTurtle, kArrCharacters,
+        kCoinNumber, kIsCompanion, kHasControl, kCollected,
         kVarCount
     };
 
@@ -66,6 +69,8 @@ public:
             {0x1954950, "isOverworldRoom"},   {0x1954880, "isInBonusStage"},
             {0x1957890, "player"},            {0x1954710, "isDuck"},
             {0x1954BC0, "isTurtle"},          {0x194D890, "array_Characters"},
+            {0x194F230, "coinNumber"},        {0x1954650, "isCompanion"},
+            {0x1952BF0, "hasControl"},        {0x194F3D0, "collected"},
         };
         bool all = true;
         for (int i = 0; i < kVarCount; i++) {
@@ -192,6 +197,27 @@ public:
             node = next;
         }
         return 0;
+    }
+    // Every instance the runner knows (its id map), with its object index; f returns false to stop.
+    template <class F> void ForEachInstance(F f) {
+        struct { uint64_t buckets; uint32_t mask; } m;
+        if (!Read(base_ + off_.id_map, &m, 12) || !m.buckets || m.mask == 0 || m.mask > (1u << 20)) return;
+        const size_t n = size_t(m.mask) + 1;
+        std::vector<uint64_t> b(n * 2);
+        if (!Read(m.buckets, b.data(), n * 16)) return;
+        for (size_t i = 0; i < n; i++) {
+            uint64_t node = b[i * 2];
+            for (int hop = 0; node && hop < 64; hop++) {
+                struct { uint64_t a, next; int32_t key, pad; uint64_t inst; } nd;
+                if (!Read(node, &nd, sizeof nd)) break;
+                if (nd.inst) {
+                    struct { uint32_t flags, pad; int32_t object; } h;
+                    if (Read(nd.inst + 0xB8, &h, sizeof h) && !(h.flags & 1u))
+                        if (!f(nd.inst, h.object, nd.key)) return;
+                }
+                node = nd.next;
+            }
+        }
     }
     // A variable of an instance, as a number (NaN when absent).
     double InstanceNumber(uint64_t inst, Var v) {

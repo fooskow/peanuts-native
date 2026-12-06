@@ -66,6 +66,12 @@ public:
     }
     bool ok() const { return !d_.empty(); }
     const std::vector<std::string>& Rooms() const { return rooms_; }
+    // An object's index (its place in OBJT, the runner's object_index), -1 when there is none.
+    int ObjectIndex(const std::string& name) const {
+        auto l = List("OBJT");
+        for (size_t i = 0; i < l.size(); i++) if (Str(U32(l[i])) == name) return (int)i;
+        return -1;
+    }
 
     // Frame k of a sprite, on a canvas of the sprite's own size (its origin is not applied).
     bool Sprite(const std::string& name, int frame, Image& out, int* origin_x = nullptr, int* origin_y = nullptr) {
