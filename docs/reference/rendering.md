@@ -1501,6 +1501,20 @@ Digimon Story Cyber Sleuth: Complete Edition (Media.Vision's MVGL engine, SDK 6.
 - **Fix:** `GL` and `GLB` register in `swhle`, and `eglGetProcAddress` searches that same table. Both paths retain `GLB`'s big-stack entry; unsupported loader names still return null by default (`DM_GL_STUBS=1` enables diagnostic stubs). `make -C dm/gfx/tests GAME=010014E00DB56000 gl-imports` exercises the real import resolver and GL registrations, shader creation and source queries, wrapper addresses and missing names in both diagnostic modes, without game files.
 - **Found on:** Darkest Dungeon Complete (`01008F1008DA6000`, update v327680, SDK 3.6.0, provisional profile), reported in [issue #228](https://github.com/seedds/nxnative/issues/228). The import failure is reproduced by the regression test; gameplay and run-time shader capture for this title remain unverified.
 
+### A game that draws its whole frame with OpenGL on Android
+
+- **Symptom:** on Android, a game that renders only with OpenGL through EGL (GameMaker's runner, LÖVE) has no picture. Its `eglCreateWindowSurface` and `eglSwapBuffers` imports had no implementation in the Android GL layer, and `eglGetProcAddress` gave a null pointer for every EGL name.
+- **Cause:** `dm/gfx/vk_android/vka_gl.c` forwarded EGL and OpenGL to the system's EGL and OpenGL ES only for GL that draws into textures NVN shows (a context with no surface gets a 1x1 pbuffer). Nothing gave such a game the launcher's window.
+- **Fix:** `vka_gl.c` gives the game's `eglCreateWindowSurface` a handle of its own and makes the system's window surface on the launcher's window.
+  - **Ownership.** It takes the window as the guest window, the way a game's own Vulkan swapchain does (`vka_present.c` `vka_guest_acquire_window`, `vka_guest.c`). A GL game has no NVN device, so the present thread never starts and the window is free.
+  - **Size.** The surface is sized to the game's vi layer, or to the operation mode's default resolution (1920x1080 docked, 1280x720 handheld) when the layer has no size. `ANativeWindow_setBuffersGeometry` sets it: the GPU draws the game's size and the compositor scales it.
+  - **The swap.** `eglSwapBuffers` first waits for the host's frame limit (`dm_fps_lock_tick`, as `nvnQueuePresentTexture` and the guest's `vkQueuePresentKHR` do). It holds the window only around the system's swap, so `surfaceDestroyed` never waits on the game. It asks the panel for the frame limit's rate (`ANativeWindow_setFrameRate`) and logs the frame times every 30 s.
+  - **Window changes.** A new launcher window gets a new surface on the next swap. The old one is released from the drawing thread first, because a window takes one EGL surface at a time. While there is no window, the context draws into its pbuffer and the swap is dropped.
+  - **Queries.** `eglMakeCurrent`, `eglQuerySurface`, `eglGetCurrentSurface` and `eglDestroySurface` answer for the game's handle.
+  - **Lookup.** `eglGetProcAddress` now serves EGL names as it does GL names.
+  - **Forward table.** The forward table grew from 512 to 4,096 names, because a loader asks for every name it knows.
+- **Found on:** [Windswept](../../dm/games/0100B3202490A000/README.md) (GameMaker Studio 2, SDK 18.3.2): `main` imports `eglChooseConfig`, `eglCreateContext`, `eglCreateWindowSurface`, `eglDestroySurface`, `eglGetDisplay`, `eglGetProcAddress`, `eglInitialize`, `eglMakeCurrent` and `eglSwapBuffers`. Not yet seen on a device.
+
 ### Telling a GL game from an NVN or Vulkan one
 
 - **Symptom:** the NSP script's provisional profile said Vulkan, and the capture boot crashed in the GL layer.

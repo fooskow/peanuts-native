@@ -145,7 +145,7 @@ HOOK(eglDestroyContext, EGLBoolean, EGLDisplay d, EGLContext c) {
 // A context made current with no surface (the game's way: it draws only into framebuffer objects) gets a 1x1 pbuffer of its configuration on this thread. Qualcomm's OpenGL ES takes
 // surfaceless contexts but faults reading the default framebuffer's state without one: Scaleform's glGetIntegerv(GL_RED_BITS) (main+0xd87ad4) read address 0x38 in
 // libGLESv2_adreno.so (Adreno 740, V@0676.32). With the pbuffer the query answers the configuration's sizes, as the console's driver does for its surfaceless contexts
-HOOK(eglMakeCurrent, EGLBoolean, EGLDisplay d, EGLSurface dr, EGLSurface rd, EGLContext c) {
+static EGLBoolean make_current(EGLDisplay d, EGLSurface dr, EGLSurface rd, EGLContext c) {
     REAL(eglMakeCurrent); if (!r_) return EGL_FALSE;
     FP_IN;
     if (c != EGL_NO_CONTEXT && dr == EGL_NO_SURFACE && rd == EGL_NO_SURFACE) {
@@ -175,6 +175,148 @@ HOOK(eglMakeCurrent, EGLBoolean, EGLDisplay d, EGLSurface dr, EGLSurface rd, EGL
         if (gs && !atomic_exchange(&told, 1)) GLOG("context current: %s, %s (a 1x1 pbuffer stands for the game's missing surface)", (const char *)gs(GL_VERSION), (const char *)gs(GL_RENDERER));
     }
     FP_OUT;
+    return ok;
+}
+
+// ---------- The game's window: a game that draws its whole frame with OpenGL ----------
+// GameMaker's runner (Windswept) makes one window surface on its vi layer's native window and presents with eglSwapBuffers. Such a game has no NVN device, so the present
+// thread never starts and the launcher's window is free, as it is for a game's own Vulkan swapchain (vka_present.c, the guest window; vka_guest.c). The game gets a handle of this
+// layer (GW); the system's window surface is made on the launcher's window of the moment (its epoch) at the size the game gave its vi layer, by ANativeWindow_setBuffersGeometry:
+// the GPU draws the game's own size and the compositor scales it to the panel. It is made again on the next swap after the launcher's window changes; while there is none the context
+// draws into its 1x1 pbuffer (make_current) and the swap is dropped. The window is held (vka_guest_begin_wsi) only around the system's swap, so surfaceDestroyed never waits on the game.
+// A swap first waits for the host's frame limit (hle_fpslock.c, as nvnQueuePresentTexture and the guest's vkQueuePresentKHR: fps_limit, the in-game panel, thermal_cap) and asks
+// the panel for that rate (ANativeWindow_setFrameRate), so the system may run it at the game's rate
+typedef struct { EGLDisplay d; EGLConfig cfg; EGLSurface real; EGLContext ctx; uint64_t epoch; ANativeWindow *win; int w, h, made, fps; } gwin_t;
+static gwin_t g_gw = {.real = EGL_NO_SURFACE};
+static pthread_mutex_t g_gw_mu = PTHREAD_MUTEX_INITIALIZER;
+#define GW_HANDLE ((EGLSurface)&g_gw)
+void dm_vi_layer_size(int *w, int *h);   // hle_vi.c: the size of the last sized vi::CreateLayer
+void dm_fps_lock_tick(void);              // hle_fpslock.c: the frame limit's wait
+void dm_guest_frame_tick(void);
+__attribute__((weak)) void peanuts_tick(void);
+int nxhost_fps_limit_get(void);
+static void gw_rate(void) {   // under g_gw_mu, with g_gw.win: the panel at the frame limit's rate (60 when the limit is off)
+    int fps = nxhost_fps_limit_get(); if (fps <= 0) fps = 60;
+    if (fps == g_gw.fps || !g_gw.win) return;
+    static int (*set_rate)(ANativeWindow *, float, int8_t); static int looked;   // libnativewindow (API 30), not linked: -landroid does not carry it
+    if (!looked) { looked = 1; void *h = dlopen("libnativewindow.so", RTLD_NOW); if (h) set_rate = (int (*)(ANativeWindow *, float, int8_t))dlsym(h, "ANativeWindow_setFrameRate"); }
+    int r = set_rate ? set_rate(g_gw.win, (float)fps, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE) : -1;
+    GLOG("window frame rate %d fps%s", fps, r ? " (not taken)" : "");
+    g_gw.fps = fps;
+}
+static void gw_drop(void) {   // under g_gw_mu: the system's surface goes (EGL keeps it while it is current on a thread) with its hold on the window
+    __typeof__(&eglDestroySurface) ds = (__typeof__(&eglDestroySurface))sym("eglDestroySurface");
+    if (g_gw.real != EGL_NO_SURFACE && ds) { FP_IN; ds(g_gw.d, g_gw.real); FP_OUT; }
+    if (g_gw.win) ANativeWindow_release(g_gw.win);
+    g_gw.real = EGL_NO_SURFACE; g_gw.win = NULL; g_gw.epoch = 0; g_gw.fps = 0;
+}
+static void gw_size(int *w, int *h) {   // the game's vi layer size, else the default display resolution of the operation mode (hle_oe.c: 1920x1080 docked, 1280x720 handheld)
+    dm_vi_layer_size(w, h);
+    if (*w <= 0 || *h <= 0) { int con = dm_opmode() == 1; *w = con ? 1920 : 1280; *h = con ? 1080 : 720; }
+}
+static EGLSurface gw_bind(void) {   // under g_gw_mu, with no surface of the window: one on the launcher's window of the moment (EGL_NO_SURFACE: none now)
+    uint64_t e = 0; ANativeWindow *w = vka_guest_acquire_window(&e);
+    if (!w) return EGL_NO_SURFACE;
+    gw_size(&g_gw.w, &g_gw.h);   // (the operation mode may have changed since the last window)
+    int geo = ANativeWindow_setBuffersGeometry(w, g_gw.w, g_gw.h, 0);   // (format 0: the window's own)
+    __typeof__(&eglCreateWindowSurface) mk = (__typeof__(&eglCreateWindowSurface))sym("eglCreateWindowSurface");
+    EGLSurface s = EGL_NO_SURFACE;
+    if (mk) { FP_IN; s = mk(g_gw.d, g_gw.cfg, (EGLNativeWindowType)w, NULL); FP_OUT; }
+    if (s != EGL_NO_SURFACE) {
+        g_gw.real = s; g_gw.win = w; g_gw.epoch = e;   // the window reference goes with the surface (gw_drop)
+        static int n; if (n++ < 8) GLOG("window surface %dx%d on the launcher's window (window %dx%d%s)", g_gw.w, g_gw.h, ANativeWindow_getWidth(w), ANativeWindow_getHeight(w), geo ? ", its buffer size not taken" : "");
+        gw_rate();
+    } else { GRED("eglCreateWindowSurface on the launcher's window failed (%#x): the game's frames are not shown", h_eglGetError()); ANativeWindow_release(w); }
+    vka_guest_end_wsi();
+    return g_gw.real;
+}
+// The window's surface of the moment: the one there is while the launcher's window is the same, else a new one (EGL_NO_SURFACE: no window now). The old one is
+// released from this thread first (c: the context current here, given the 1x1 pbuffer): a window takes one EGL surface at a time, and EGL destroys a current surface only
+// once nothing has it current. Under g_gw_mu
+static EGLSurface gw_fresh(EGLDisplay d, EGLContext c) {
+    uint64_t e = 0; ANativeWindow *w = vka_guest_acquire_window(&e);
+    if (w) { ANativeWindow_release(w); vka_guest_end_wsi(); }
+    if (g_gw.real != EGL_NO_SURFACE && w && e == g_gw.epoch) return g_gw.real;
+    if (g_gw.real != EGL_NO_SURFACE) {
+        GLOG("the launcher's window changed: the window surface is made again%s", w ? "" : " when there is one");
+        if (c != EGL_NO_CONTEXT) make_current(d, EGL_NO_SURFACE, EGL_NO_SURFACE, c);
+        gw_drop();
+    }
+    return gw_bind();
+}
+// The game's handle for its window surface, the system's for any other (a pbuffer of its own)
+HOOK(eglCreateWindowSurface, EGLSurface, EGLDisplay d, EGLConfig cfg, void *native, const EGLint *attr) {
+    (void)native;   // the vi layer's native window (nn::vi::GetNativeWindow): the launcher's window stands for it
+    int w = 0, h = 0; gw_size(&w, &h);
+    int na = 0; while (attr && attr[na] != EGL_NONE && na < 32) na += 2;
+    pthread_mutex_lock(&g_gw_mu);
+    if (g_gw.made) GRED("a second window surface: the one launcher window serves both");
+    g_gw.d = d; g_gw.cfg = cfg; g_gw.w = w; g_gw.h = h; g_gw.made = 1;
+    EGLSurface s = gw_fresh(d, EGL_NO_CONTEXT);
+    pthread_mutex_unlock(&g_gw_mu);
+    GLOG("eglCreateWindowSurface: the game's window, %dx%d (its vi layer)%s%s", w, h, s == EGL_NO_SURFACE ? "; no launcher window yet" : "", na ? "; its attributes are not passed on" : "");
+    return GW_HANDLE;
+}
+HOOK(eglDestroySurface, EGLBoolean, EGLDisplay d, EGLSurface s) {
+    if (s == GW_HANDLE) { pthread_mutex_lock(&g_gw_mu); gw_drop(); g_gw.made = 0; pthread_mutex_unlock(&g_gw_mu); return EGL_TRUE; }
+    REAL(eglDestroySurface); if (!r_) return EGL_FALSE;
+    FP_IN; EGLBoolean ok = r_(d, s); FP_OUT; return ok;
+}
+HOOK(eglQuerySurface, EGLBoolean, EGLDisplay d, EGLSurface s, EGLint attr, EGLint *v) {
+    if (s == GW_HANDLE) {
+        if (attr == EGL_WIDTH || attr == EGL_HEIGHT) { if (v) *v = attr == EGL_WIDTH ? g_gw.w : g_gw.h; return EGL_TRUE; }
+        pthread_mutex_lock(&g_gw_mu); s = g_gw.real; pthread_mutex_unlock(&g_gw_mu);
+        if (s == EGL_NO_SURFACE) return EGL_FALSE;
+    }
+    REAL(eglQuerySurface); if (!r_) return EGL_FALSE;
+    FP_IN; EGLBoolean ok = r_(d, s, attr, v); FP_OUT; return ok;
+}
+HOOK(eglGetCurrentSurface, EGLSurface, EGLint which) {
+    REAL(eglGetCurrentSurface); if (!r_) return EGL_NO_SURFACE;
+    FP_IN; EGLSurface s = r_(which); FP_OUT;
+    pthread_mutex_lock(&g_gw_mu); if (g_gw.made && s != EGL_NO_SURFACE && s == g_gw.real) s = GW_HANDLE; pthread_mutex_unlock(&g_gw_mu);
+    return s;
+}
+HOOK(eglMakeCurrent, EGLBoolean, EGLDisplay d, EGLSurface dr, EGLSurface rd, EGLContext c) {
+    if (dr == GW_HANDLE || rd == GW_HANDLE) {   // the window's surface of the moment, else the pbuffer (both EGL_NO_SURFACE)
+        pthread_mutex_lock(&g_gw_mu); EGLSurface s = gw_fresh(d, c); g_gw.ctx = c; pthread_mutex_unlock(&g_gw_mu);
+        if (dr == GW_HANDLE) dr = s;
+        if (rd == GW_HANDLE) rd = s;
+        if (dr != rd) { GRED("eglMakeCurrent: the game's window as one of draw and read only: both are its window"); dr = rd = s; }
+    }
+    return make_current(d, dr, rd, c);
+}
+static void gw_times(uint64_t t) {   // frame times between swaps: every 30 s the window's p50 / p95 / max, as the guest Vulkan's
+    enum { WIN = 4096 }; static uint64_t last, t0; static float win[WIN]; static unsigned n;
+    if (last && t > last && n < WIN) win[n++] = (float)((t - last) / 1e6);
+    last = t; if (!t0) t0 = t;
+    if (t - t0 < 30000000000ull || !n) return;
+    for (unsigned a = 1; a < n; a++) { float x = win[a]; unsigned b = a; while (b && win[b - 1] > x) { win[b] = win[b - 1]; b--; } win[b] = x; }
+    GLOG("frame times: last %.0f s p50 %.2f / p95 %.2f / max %.2f ms (%u frames)", (t - t0) / 1e9, win[n / 2], win[n * 95 / 100], win[n - 1], n);
+    t0 = t; n = 0;
+}
+HOOK(eglSwapBuffers, EGLBoolean, EGLDisplay d, EGLSurface s) {
+    dm_fps_lock_tick();   // before the window is held: a wait must not hold off surfaceDestroyed
+    REAL(eglSwapBuffers); if (!r_) return EGL_FALSE;
+    if (s != GW_HANDLE) { FP_IN; EGLBoolean ok = r_(d, s); FP_OUT; return ok; }
+    __typeof__(&eglGetCurrentContext) cur = (__typeof__(&eglGetCurrentContext))sym("eglGetCurrentContext");
+    pthread_mutex_lock(&g_gw_mu);
+    EGLContext c = cur ? cur() : EGL_NO_CONTEXT;
+    EGLSurface was = g_gw.real, now = gw_fresh(d, c);
+    EGLBoolean ok = EGL_TRUE; int shown = 0;
+    if (now != was && c != EGL_NO_CONTEXT) make_current(d, now, now, c);   // a new window (or none: the pbuffer) for the context that draws here
+    if (now != EGL_NO_SURFACE && vka_guest_begin_wsi(g_gw.epoch)) {
+        FP_IN; ok = r_(d, now); FP_OUT;
+        vka_guest_end_wsi();
+        shown = ok;
+        if (!ok) { static int n; EGLint e = h_eglGetError(); if (n++ < 8) GLOG("eglSwapBuffers: %#x (the window went: made again with the next one)", e); if (e == EGL_BAD_NATIVE_WINDOW || e == EGL_BAD_SURFACE) { if (c != EGL_NO_CONTEXT) make_current(d, EGL_NO_SURFACE, EGL_NO_SURFACE, c); gw_drop(); } ok = EGL_TRUE; }
+        gw_rate();
+    }
+    pthread_mutex_unlock(&g_gw_mu);
+    static unsigned long frames; if (frames++ < 3) GLOG("eglSwapBuffers #%lu: %s", frames, shown ? "shown" : "dropped (no window)");
+    if (shown) { vka_fps_note(1, 0); gw_times(now_ns()); }
+    dm_guest_frame_tick();
+    if (peanuts_tick) peanuts_tick();
     return ok;
 }
 
@@ -558,7 +700,7 @@ FWDV(glViewport, (GLint x, GLint y, GLsizei w, GLsizei h), (x, y, w, h))
 // glDrawRangeElements, glDispatchCompute) and inside glProgramBinary. The entry keeps the caller's two stack slots at its own sp for dm_bigstack_enter (a 9th and 10th integer
 // argument), sets FPCR 0 unless DM_VK_GUEST_FPCR=1 (vka_gl_fwd_fp), calls the function through the big host stack and puts the caller's FPCR back; x0 / d0-d3 come back untouched.
 // A function with more than two stack-passed arguments cannot come this way (fwd_wide below)
-#define NFWD 512
+#define NFWD 4096   // a glad loader asks for every name it knows (GameMaker's runner: 459 GL names in main, Digimon's loader 2,956); each the system has takes a stub
 void *vka_gl_fwd[NFWD] __attribute__((visibility("hidden")));
 int vka_gl_fwd_fp __attribute__((visibility("hidden")));   // 1: the stubs set the host's FPCR around the call (set before the first stub is handed out)
 extern const char vka_gl_fwd_stubs[];   // 8 bytes a stub: mov x9, #k; b vka_gl_fwd_entry
@@ -573,7 +715,7 @@ __asm__(".text\n.p2align 2\n" PLAT_ASM_SYM(vka_gl_fwd_entry) ":\n"
         "    mrs x9, fpcr\n    cmp x9, x19\n    b.eq 2f\n    msr fpcr, x19\n"
         "2:  ldr x19, [sp, #16]\n    ldp x29, x30, [sp, #32]\n    add sp, sp, #48\n    ret\n"
         ".p2align 3\n.globl " PLAT_ASM_SYM(vka_gl_fwd_stubs) "\n" PLAT_ASM_HIDDEN " " PLAT_ASM_SYM(vka_gl_fwd_stubs) "\n" PLAT_ASM_SYM(vka_gl_fwd_stubs) ":\n"
-        ".set vka_gl_fwd_k, 0\n.rept 512\n    mov x9, #vka_gl_fwd_k\n    b " PLAT_ASM_SYM(vka_gl_fwd_entry) "\n.set vka_gl_fwd_k, vka_gl_fwd_k + 1\n.endr\n");
+        ".set vka_gl_fwd_k, 0\n.rept 4096\n    mov x9, #vka_gl_fwd_k\n    b " PLAT_ASM_SYM(vka_gl_fwd_entry) "\n.set vka_gl_fwd_k, vka_gl_fwd_k + 1\n.endr\n");
 // The OpenGL ES 3.2 functions and extensions with more than two stack-passed arguments, which the stub cannot carry (vka_glattr.h): the wrapped ones are served above, and reach
 // this only when the system lacks them; the others get a null pointer   // PEANUTS: the table moved to vka_glattr.h, its wrapped names served by WIDE
 static int fwd_wide(const char *name) { return vkg_wide_is_refused(name); }
@@ -595,7 +737,7 @@ static void *fwd_of(const char *name) {   // caller holds g_mu
 HOOK(eglGetProcAddress, void *, const char *name) {
     static const hle_ent *sec; static unsigned long sz; static int asked, wrapped, plain, missing;
     if (!sec) sec = (const hle_ent *)plat_table("swhle", &sz);
-    void *fn = NULL; int gl = name && name[0] == 'g' && name[1] == 'l';
+    void *fn = NULL; int gl = name && ((name[0] == 'g' && name[1] == 'l') || !strncmp(name, "egl", 3));   // EGL names too: eglSwapInterval, and this layer's own (the window's)
     if (gl) for (unsigned long i = 0; sec && i < sz / sizeof *sec && !fn; i++) if (!strcmp(sec[i].name, name)) fn = sec[i].fn;
     pthread_mutex_lock(&g_mu);
     asked++;
