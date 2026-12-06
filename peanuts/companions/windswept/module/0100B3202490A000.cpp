@@ -10,6 +10,7 @@
 // player's own romfs:/game.win (ws_gm.h). The module publishes one text, "ws.page", a module:
 // image key that carries the whole state; load_image draws that page on the asset worker.
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -85,7 +86,7 @@ struct Instance {
     int mode = 0, leader = 0;
     bool logged_shapes = false, logged_ids = false;
     int last_room = -2;
-    std::string last_leader_log, last_row_log, last_trace;
+    std::string last_leader_log, last_row_log, last_trace, last_raw;
     int traces = 0;
     std::map<int, int> index_of;   // a stage's row in the game's arrays when it is not its room number
 };
@@ -449,24 +450,26 @@ void* Create(const EdenDsmodHostApi* host, const char*) {
 
 void Destroy(void* p) { delete static_cast<Instance*>(p); }
 
-// The leader: the player instance the game controls (global "player"), by its isDuck / isTurtle,
-// else its player_Character; else the team order (array_Characters[0]); else the global.
+// The leader: the team order, array_Characters, whose first name is the one in front
+// (gml_Script_player_TagTeam reorders it on a swap; the 1.1 log shows it holds two strings).
+// The controlled instance and the global player_Character are kept as fall-backs.
 int Leader(Instance* in, std::string& why) {
     ws::Live& L = in->live;
-    const uint64_t inst = L.InstanceOf(L.GlobalVar(ws::Live::kPlayer));
-    char b[200];
-    const double d = L.InstanceNumber(inst, ws::Live::kIsDuck), t = L.InstanceNumber(inst, ws::Live::kIsTurtle);
-    const double pc = L.InstanceNumber(inst, ws::Live::kPlayerCharacter);
-    double order0 = NAN;
     auto ord = L.Items(L.GlobalVar(ws::Live::kArrCharacters), 8);
-    if (!ord.empty()) { ws::Live::RV r; if (L.Value(ord[0], r)) order0 = r.num; }
+    const std::string first = ord.empty() ? std::string() : L.Text(ord[0]);
+    const std::string second = ord.size() > 1 ? L.Text(ord[1]) : std::string();
+    const uint64_t inst = L.InstanceOf(L.GlobalVar(ws::Live::kPlayer));
+    const double d = L.InstanceNumber(inst, ws::Live::kIsDuck), t = L.InstanceNumber(inst, ws::Live::kIsTurtle);
     const double g = L.Number(ws::Live::kPlayerCharacter);
-    std::snprintf(b, sizeof b, "player kind %u inst %#llx isDuck %g isTurtle %g player_Character %g / global %g, array_Characters[0] %g",
-                  L.Kind(ws::Live::kPlayer), (unsigned long long)inst, d, t, pc, g, order0);
+    char b[200];
+    std::snprintf(b, sizeof b, "array_Characters ['%s', '%s'], player instance %#llx (isDuck %g isTurtle %g), global player_Character %g",
+                  first.c_str(), second.c_str(), (unsigned long long)inst, d, t, g);
     why = b;
-    if (!std::isnan(d) || !std::isnan(t)) return (!std::isnan(t) && t > 0.5) ? 1 : ((!std::isnan(d) && d > 0.5) ? 0 : 1);
-    if (!std::isnan(pc)) return pc > 0.5 ? 1 : 0;
-    if (!std::isnan(order0)) return order0 > 0.5 ? 1 : 0;
+    auto is = [](const std::string& s, const char* w) { std::string a; for (char c : s) a += (char)std::tolower((unsigned char)c); return a.find(w) != std::string::npos; };
+    if (is(first, "turtle") || is(first, "checker")) return 1;
+    if (is(first, "duck") || is(first, "marble")) return 0;
+    if (!std::isnan(t) && t > 0.5) return 1;
+    if (!std::isnan(d) && d > 0.5) return 0;
     return !std::isnan(g) && g > 0.5 ? 1 : 0;
 }
 
@@ -527,7 +530,7 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
         if (rn.size() > 1 && rn[0] == 's' && rn[1] >= '0' && rn[1] <= '9') room_stage = std::atoi(rn.c_str() + 1);
         std::string why;
         s.ch = in->leader = Leader(in, why);
-        if (why != in->last_leader_log && (in->ticks < 600 || why.substr(0, 40) != in->last_leader_log.substr(0, 40))) {
+        if (why != in->last_leader_log) {
             Log(*host, EDEN_DSMOD_LOG_INFO, "leader %s: %s", s.ch == 1 ? "Checkers" : "Marbles", why.c_str());
             in->last_leader_log = why;
         }
@@ -560,6 +563,12 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
         s.tot[4] = L.Number(ws::Live::kSunCoin, 0) > 0.5 ? 1 : 0;
         if (ids && s.ready && !in->logged_shapes) {
             in->logged_shapes = true;
+            std::string got;
+            for (int st = 1; st < max_stage; st++) {
+                const StageLive l = ReadStage(L, row_of(st));
+                if (l.shards || l.moon || l.cloud || l.comet) { char b[48]; std::snprintf(b, sizeof b, " %d:%x/%x/%d/%d", st, l.shards, l.moon, l.cloud, l.comet); got += b; }
+            }
+            Log(*host, EDEN_DSMOD_LOG_INFO, "collected so far (stage:letters/moon/cloud/comet):%s", got.empty() ? " nothing" : got.c_str());
             for (auto v : {ws::Live::kArrShards, ws::Live::kArrMoon, ws::Live::kArrCloud, ws::Live::kArrComet, ws::Live::kArrCharacters})
                 Log(*host, EDEN_DSMOD_LOG_INFO, "global #%d: %s", L.Id(v), L.Shape(v).c_str());
         }
@@ -568,6 +577,8 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
             const StageLive l = ReadStage(L, row);
             char b[160];
             std::snprintf(b, sizeof b, "stage %d (row %d, stageNumber %d): letters %#x, moon %#x, cloud %d, comet %d", s.stage, row, game_stage, l.shards, l.moon, l.cloud, l.comet);
+            const std::string raw = L.RawRow(ws::Live::kArrShards, row) + " " + L.RawRow(ws::Live::kArrMoon, row) + " " + L.RawRow(ws::Live::kArrCloud, row) + " " + L.RawRow(ws::Live::kArrComet, row);
+            if (raw != in->last_raw) { Log(*host, EDEN_DSMOD_LOG_INFO, "stage %d raw rows: %s", s.stage, raw.c_str()); in->last_raw = raw; }
             if (b != in->last_row_log) { Log(*host, EDEN_DSMOD_LOG_INFO, "%s", b); in->last_row_log = b; }
         }
         if (room != in->last_room) {

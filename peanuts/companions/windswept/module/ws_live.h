@@ -199,6 +199,25 @@ public:
         RV r; if (!Value(InstanceVar(inst, ids_[v]), r)) return NAN;
         return r.num;
     }
+    // The text of a string RValue ("" when it is not one).
+    std::string Text(uint64_t addr) {
+        RV r; if (!Value(addr, r) || r.kind != 1 || !r.raw) return {};
+        uint64_t txt = 0; char b[64] = {0};
+        if (!Read(r.raw, &txt, 8) || !txt) return {};
+        for (size_t i = 0; i < sizeof b - 1; i++) { if (!Read(txt + i, &b[i], 1) || !b[i]) break; }
+        return b;
+    }
+    // A row of a per-stage array as the game holds it: each element's kind and value, for the log.
+    std::string RawRow(Var v, int stage) {
+        auto rows = Items(GlobalVar(v));
+        if (stage < 0 || stage >= (int)rows.size()) return "-";
+        auto inner = Items(rows[stage], 32);
+        std::string t; char b[48];
+        if (inner.empty()) { RV e; Value(rows[stage], e); std::snprintf(b, sizeof b, "k%u:%g", e.kind, e.num); return b; }
+        t = "[";
+        for (size_t k = 0; k < inner.size(); k++) { RV e; Value(inner[k], e); std::snprintf(b, sizeof b, "%sk%u:%g", k ? " " : "", e.kind, e.num); t += b; }
+        return t + "]";
+    }
     uint32_t Kind(Var v) { RV r; return Value(GlobalVar(v), r) ? r.kind : 0xffffff; }
     double Number(Var v, double fallback = NAN) {
         RV r; if (!Value(GlobalVar(v), r) || std::isnan(r.num)) return fallback;

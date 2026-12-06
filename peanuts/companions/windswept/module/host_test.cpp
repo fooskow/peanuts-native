@@ -110,6 +110,15 @@ int main(int argc, char** argv) {
         RVnum(*(uint64_t*)At(cl + 8) + 16 * s, s % 2); RVnum(*(uint64_t*)At(co + 8) + 16 * s, (s % 4) != 1);
     }
     RVarr(rv[100005], sh); RVarr(rv[100006], mo); RVarr(rv[100007], cl); RVarr(rv[100008], co);
+    {
+        uint64_t arr = Array(2);
+        const char* names[2] = {"Turtle", "Duck"};
+        for (int k = 0; k < 2; k++) {
+            uint64_t txt = Alloc(16), ref = Alloc(16); std::strcpy((char*)At(txt), names[k]); W64(ref, txt);
+            uint64_t e = *(uint64_t*)At(arr + 8) + 16 * k; W64(e, ref); W32(e + 8, 0); W32(e + 12, 1);
+        }
+        RVarr(rv[100016], arr);
+    }
     RVnum(rv[100003], 0);   // the global says Marbles; the controlled instance (by its id) is Checkers
     {
         const uint64_t inst = Alloc(0x100), imap = Alloc(0x20), iel = Alloc(16 * 16), turtle = Alloc(16), duck = Alloc(16);
