@@ -15,6 +15,7 @@
 //   NVN -> GL (nvn_gl_sync_to_gl): a GLsync of this layer's own; glWaitSync / glClientWaitSync on it wait for the NVN fence on the CPU (mtl_wait)
 #include "vka.h"
 #include "vka_glattr.h"
+#include "vk_android.h"   // the guest window (vka_present.c): a GL game's window surface takes it
 #include "../nvn/nvn_mtl.h"
 #include "../../host/hle.h"
 #include <EGL/egl.h>
