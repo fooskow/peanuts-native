@@ -8,7 +8,7 @@
   "canvas_h": 1080,
   "background": "#FF3E8FD8",
   "module_tick_hidden": false,
-  "_about": "One page, drawn whole by the native module (module:ws:p:... keys carry the state): the game's own sprites and fonts, read from the player's romfs:/game.win at runtime. Nothing of the game ships in this package.",
+  "_about": "One page drawn whole by the native module (module:ws:p:... keys carry the state) and the leader's idle animation over it (module:ws:hero:...): the game's own sprites, map art and font, read from the player's romfs:/game.win at runtime. Nothing of the game ships in this package.",
   "pages": [
     {
       "id": "main",
@@ -22,6 +22,17 @@
             1080
           ],
           "src_bind": "ws.page"
+        },
+        {
+          "type": "image",
+          "rect": [
+            20,
+            160,
+            440,
+            440
+          ],
+          "src_bind": "ws.hero",
+          "need_bind": "ws.hero_on"
         },
         {
           "type": "rect",

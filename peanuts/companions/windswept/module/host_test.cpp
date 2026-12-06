@@ -84,6 +84,7 @@ int main(int argc, char** argv) {
         {0x1957DF0, "player_TeamOrder", 100004}, {0x194D8C0, "array_CometShards", 100005}, {0x194D940, "array_MoonCoins", 100006},
         {0x194D8A0, "array_CloudCoins", 100007}, {0x194D8B0, "array_CometCoins", 100008}, {0x194F410, "collected_SunCoin", 100009},
         {0x194F270, "coins", 100010}, {0x1954950, "isOverworldRoom", 100011}, {0x1954880, "isInBonusStage", 100012},
+        {0x1957890, "player", 100013}, {0x1954710, "isDuck", 100014}, {0x1954BC0, "isTurtle", 100015}, {0x194D890, "array_Characters", 100016},
     };
     // The global instance and its variable map (64 slots).
     const uint64_t global = Alloc(0x100), map = Alloc(0x20), elements = Alloc(16 * 64);
@@ -109,7 +110,19 @@ int main(int argc, char** argv) {
         RVnum(*(uint64_t*)At(cl + 8) + 16 * s, s % 2); RVnum(*(uint64_t*)At(co + 8) + 16 * s, (s % 4) != 1);
     }
     RVarr(rv[100005], sh); RVarr(rv[100006], mo); RVarr(rv[100007], cl); RVarr(rv[100008], co);
-    RVnum(rv[100003], 1);   // Checkers leads
+    RVnum(rv[100003], 0);   // the global says Marbles; the controlled instance (by its id) is Checkers
+    {
+        const uint64_t inst = Alloc(0x100), imap = Alloc(0x20), iel = Alloc(16 * 16), turtle = Alloc(16), duck = Alloc(16);
+        W64(inst + 0x48, imap); W32(imap, 16); W32(imap + 8, 15); W64(imap + 0x10, iel);
+        auto put = [&](int id, uint64_t r) { uint32_t h = uint32_t(id + 1) & 0x7FFFFFFF, i = h & 15; while (*(uint32_t*)At(iel + i * 16 + 12)) i = (i + 1) & 15;
+            W64(iel + i * 16, r); W32(iel + i * 16 + 8, id); W32(iel + i * 16 + 12, h); };
+        RVnum(turtle, 1); RVnum(duck, 0); put(100015, turtle); put(100014, duck);
+        // the id map: 8 buckets, one node for id 100123
+        const uint64_t buckets = Alloc(16 * 8), node = Alloc(0x20);
+        W64(kBase + 0x216BA58, buckets); W32(kBase + 0x216BA58 + 8, 7);
+        W64(buckets + (100123 & 7) * 16, node); W64(node + 8, 0); W32(node + 0x10, 100123); W64(node + 0x18, inst);
+        W64(rv[100013], 100123); W32(rv[100013] + 8, 0); W32(rv[100013] + 12, 15);   // a reference to instance 100123
+    }
 
     EdenDsmodHostApi host{};
     host.abi_version = EDEN_DSMOD_MODULE_ABI_VERSION; host.struct_size = sizeof host; host.abi_hash = EDEN_DSMOD_MODULE_ABI_HASH;
@@ -128,6 +141,10 @@ int main(int argc, char** argv) {
         std::printf("%s: %s\n", name, key.c_str());
         std::string fn = g_out + "/" + name + ".png";
         if (!x->load_image(inst, &host, key.c_str(), &fn, Sink)) { std::printf("FAIL: %s did not render\n", name); fails++; }
+        if (g_pub["ws.hero_on"] == "1") {
+            std::string hk = g_pub["ws.hero"], hf = g_out + "/" + name + "_hero.png";
+            if (!x->load_image(inst, &host, hk.c_str(), &hf, Sink)) { std::printf("FAIL: %s hero %s\n", name, hk.c_str()); fails++; }
+        }
     };
     // First the stand-by page: it makes the worker load game.win.
     W32(kBase + 0x2187250, 1);

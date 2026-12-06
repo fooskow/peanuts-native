@@ -4,7 +4,7 @@
 // In a stage: which C-O-M-E-T letters, Moon Coins (one per bonus room), Cloud Coin and Comet Coin
 // the stage holds, collected or still missing, with the world's other stages below. On the world
 // map: the same for the stage under the cursor and the world at a glance. Elsewhere: the whole
-// collection. The leader of the moment is shown with the game's own portrait.
+// collection. The leader of the moment stands beside it, animated with the game's own sprite.
 //
 // Live values come from the game's GameMaker globals (ws_live.h); pictures and fonts from the
 // player's own romfs:/game.win (ws_gm.h). The module publishes one text, "ws.page", a module:
@@ -65,7 +65,8 @@ struct Assets {
     bool tried = false, ok = false;
     ws::GameData gm;
     std::map<std::string, ws::Image> img;
-    ws::Font title, menu;
+    std::map<std::string, std::vector<ws::Image>> anim;   // the leader's idle animations
+    ws::Font menu;
     std::vector<ws::StageTotals> totals;
     std::vector<std::string> rooms;
 };
@@ -74,15 +75,18 @@ struct Instance {
     EdenDsmodHostApi host{};
     ws::Live live;
     std::shared_ptr<Assets> assets = std::make_shared<Assets>();
-    // Snapshot of the static tables for the tick thread (filled once the worker has them).
     std::mutex tables_mu;
     std::vector<ws::StageTotals> totals;
     std::vector<std::string> rooms;
     std::atomic<bool> tables_ready{false};
+    std::atomic<int> idle_frames[2] = {{40}, {35}};
     uint64_t ticks = 0;
-    std::string last_key, last_log;
+    std::string last_key;
+    int mode = 0, leader = 0;
     bool logged_shapes = false, logged_ids = false;
-    int last_room = -2, last_char = -99;
+    int last_room = -2;
+    std::string last_leader_log, last_row_log;
+    std::map<int, int> index_of;   // a stage's row in the game's arrays when it is not its room number
 };
 
 void Log(const EdenDsmodHostApi& h, uint32_t level, const char* fmt, ...) {
@@ -105,7 +109,7 @@ struct PageState {
 
 std::string Encode(const PageState& s) {
     char b[96];
-    std::snprintf(b, sizeof b, "module:ws:p:1:%d:%d:%d:%d:%d:", s.mode, s.world, s.stage, s.ch, s.ready);
+    std::snprintf(b, sizeof b, "module:ws:p:2:%d:%d:%d:%d:%d:", s.mode, s.world, s.stage, s.ch, s.ready);
     std::string k = b;
     for (int i = 0; i < 5; i++) { std::snprintf(b, sizeof b, "%d/%d,", s.tot[i], s.max[i]); k += b; }
     k += ":";
@@ -118,7 +122,7 @@ std::string Encode(const PageState& s) {
 
 bool Decode(const std::string& key, PageState& s) {
     const char* p = key.c_str();
-    if (std::strncmp(p, "module:ws:p:1:", 14) != 0) return false;
+    if (std::strncmp(p, "module:ws:p:2:", 14) != 0) return false;
     p += 14;
     if (std::sscanf(p, "%d:%d:%d:%d:%d:", &s.mode, &s.world, &s.stage, &s.ch, &s.ready) != 5) return false;
     for (int i = 0; i < 5 && p; i++) p = std::strchr(p, ':') ? std::strchr(p, ':') + 1 : nullptr;
@@ -141,11 +145,14 @@ bool Decode(const std::string& key, PageState& s) {
 // ---- Assets ---------------------------------------------------------------------------------
 
 const char* kSprites[] = {
-    "sBackground_2_Cloudscape1", "sGUI_SoulLink_Duck", "sGUI_SoulLink_Turtle", "sDuck_Idle", "sTurtle_Idle",
+    "sBackground_2_Cloudscape1", "sScenery_CloudPlatform_1", "sDuck_Idle", "sTurtle_Idle",
     "sCometShard1", "sCometShard2", "sCometShard3", "sCometShard4", "sCometShard5",
     "sGUI_Icon_MoonCoin", "sGUI_Stencil_MoonCoin", "sGUI_Icon_CloudCoin", "sGUI_Stencil_CloudCoin",
     "sGUI_Icon_CometCoin", "sGUI_Stencil_CometCoin", "sGUI_Icon_SunCoin", "sGUI_Stencil_SunCoin",
-    "sGUI_Icon_CometLetters", "sGUI_Stencil_CometLetters",
+    "sGUI_Icon_CometLetters", "sGUI_ConditionMet", "sMarker", "sMarker_Incomplete", "sMarker_Boss",
+    "sOverworld_Duck", "sOverworld_Turtle",
+    "sOverworld_W1_Rear", "sOverworld_W2_Rear", "sOverworld_W3_Rear", "sOverworld_W4_Rear",
+    "sOverworld_W5_Rear", "sOverworld_W6_Rear", "sOverworld_W7_Rear", "sOverworld_W8_Rear",
 };
 
 bool LoadAssets(Assets& a, const EdenDsmodHostApi* host) {
@@ -169,52 +176,43 @@ bool LoadAssets(Assets& a, const EdenDsmodHostApi* host) {
         ws::Image im;
         if (a.gm.Sprite(s, 0, im)) a.img[s] = std::move(im); else missing++;
     }
-    // The comet letters' HUD icon has a frame per letter state; keep the first five frames.
-    for (int k = 0; k < 5; k++) {
-        ws::Image im;
-        if (a.gm.Sprite("sGUI_Icon_CometLetters", k, im)) a.img["letter" + std::to_string(k)] = std::move(im);
+    for (const char* n : {"sDuck_Idle", "sTurtle_Idle"}) {
+        const int frames = std::min(64, a.gm.SpriteFrames(n));
+        for (int k = 0; k < frames; k++) { ws::Image im; if (a.gm.Sprite(n, k, im)) a.anim[n].push_back(std::move(im)); }
     }
-    const bool fonts = a.gm.LoadFont("fTitleCard", a.title) && a.gm.LoadFont("fMenu", a.menu);
+    const bool font = a.gm.LoadFont("fMenu", a.menu);
     a.totals = a.gm.StageTable();
     a.rooms = a.gm.Rooms();
     a.gm.Trim();   // the decoded texture pages (tens of MB) are not needed any more
-    a.ok = fonts;
-    Log(*host, EDEN_DSMOD_LOG_INFO, "game.win: %zu rooms, %zu pictures (%d missing), fonts %s", a.rooms.size(), a.img.size(), missing, fonts ? "ok" : "MISSING");
+    a.ok = font;
+    Log(*host, EDEN_DSMOD_LOG_INFO, "game.win: %zu rooms, %zu pictures (%d missing), idle frames %zu/%zu, font %s", a.rooms.size(), a.img.size(), missing,
+        a.anim["sDuck_Idle"].size(), a.anim["sTurtle_Idle"].size(), font ? "ok" : "MISSING");
     return a.ok;
 }
 
 // ---- Drawing --------------------------------------------------------------------------------
+// The page is drawn at the game's pixel size (248 x 216) and scaled x5, so every sprite and the
+// game's menu font stay crisp. Colours come from the game's own UI (its dark plum outline, cream
+// cards, gold for what is complete).
 
-const ws::Rgba kInk = ws::Hex(0xFF2B1D3A), kCream = ws::Hex(0xF4FFF6DE), kLight = ws::Hex(0xFFFFFFFF),
-               kGold = ws::Hex(0xFFE7A21E), kWhite = ws::Hex(0xFFFFFFFF), kGhost = ws::Hex(0x502B1D3A),
-               kDim = ws::Hex(0xFF8A7B98), kSkyTop = ws::Hex(0xFF3E8FD8), kSkyLow = ws::Hex(0xFFAEE1F5),
-               kTile = ws::Hex(0xFFFFFFFF), kTileDone = ws::Hex(0xFFD9F5C4), kTileSel = ws::Hex(0xFFFFD86B);
-
-void Background(ws::Canvas& c, Assets& a) {
-    c.Gradient(kSkyTop, kSkyLow);
-    auto it = a.img.find("sBackground_2_Cloudscape1");
-    if (it != a.img.end() && it->second.ok()) c.Draw(it->second, (c.w - it->second.w) / 2, c.h - it->second.h + 20);
-}
+const ws::Rgba kInk = ws::Hex(0xFF2B1D3A), kCream = ws::Hex(0xF0FFF6DE), kLight = ws::Hex(0xFFFFFFFF),
+               kGold = ws::Hex(0xFFF2B233), kGoldDark = ws::Hex(0xFFB8741A), kWhite = ws::Hex(0xFFFFFFFF),
+               kGhost = ws::Hex(0x402B1D3A), kDim = ws::Hex(0xFF8A7B98), kSkyTop = ws::Hex(0xFF3E8FD8),
+               kSkyLow = ws::Hex(0xFFAEE1F5), kSocket = ws::Hex(0x262B1D3A), kBar = ws::Hex(0x332B1D3A),
+               kGreen = ws::Hex(0xFF5DBB63), kHeader = ws::Hex(0xE62B1D3A);
 
 const ws::Image* Img(Assets& a, const std::string& n) {
     auto it = a.img.find(n);
     return it != a.img.end() && it->second.ok() ? &it->second : nullptr;
 }
 
-// Small text: the game's menu font in one colour. Headings: its title-card font, outlined.
-int Small(ws::Canvas& c, Assets& a, const std::string& s, int x, int y, ws::Rgba col) { return c.Solid(a.menu, s, x, y, col); }
-int SmallW(ws::Canvas& c, Assets& a, const std::string& s) { return c.TextW(a.menu, s); }
-void SmallC(ws::Canvas& c, Assets& a, const std::string& s, int cx, int y, ws::Rgba col) { Small(c, a, s, cx - SmallW(c, a, s) / 2, y, col); }
-void SmallR(ws::Canvas& c, Assets& a, const std::string& s, int rx, int y, ws::Rgba col) { Small(c, a, s, rx - SmallW(c, a, s), y, col); }
-void HeadC(ws::Canvas& c, Assets& a, const std::string& s, int cx, int y) { c.Big(a.menu, s, cx - c.TextW(a.menu, s), y, 2, kWhite, kInk); }
-
-// A collectible: the game's colour sprite when collected, its outline stencil (or a faded
-// silhouette) when it is still missing.
-void Icon(ws::Canvas& c, Assets& a, const std::string& on, const std::string& off, bool got, int x, int y, int scale = 1) {
-    if (got) { if (auto* i = Img(a, on)) c.Draw(*i, x, y, scale); return; }
-    if (!off.empty()) { if (auto* i = Img(a, off)) { c.Draw(*i, x, y, scale); return; } }
-    if (auto* i = Img(a, on)) c.Silhouette(*i, x, y, scale, kGhost);
-}
+int TextW(ws::Canvas& c, Assets& a, const std::string& s) { return c.TextW(a.menu, s); }
+void Txt(ws::Canvas& c, Assets& a, const std::string& s, int x, int y, ws::Rgba col) { c.Solid(a.menu, s, x, y, col); }
+void TxtC(ws::Canvas& c, Assets& a, const std::string& s, int cx, int y, ws::Rgba col) { Txt(c, a, s, cx - TextW(c, a, s) / 2, y, col); }
+void TxtR(ws::Canvas& c, Assets& a, const std::string& s, int rx, int y, ws::Rgba col) { Txt(c, a, s, rx - TextW(c, a, s), y, col); }
+// White text with the game's dark outline, for text over pictures.
+void Outlined(ws::Canvas& c, Assets& a, const std::string& s, int x, int y, int k = 1) { c.Big(a.menu, s, x, y, k, kWhite, kInk); }
+void OutlinedC(ws::Canvas& c, Assets& a, const std::string& s, int cx, int y, int k = 1) { Outlined(c, a, s, cx - TextW(c, a, s) * k / 2, y, k); }
 
 int Bits(uint32_t v) { int n = 0; while (v) { n += v & 1; v >>= 1; } return n; }
 
@@ -222,136 +220,206 @@ const StageLive* Find(const PageState& s, int stage) {
     for (auto& st : s.stages) if (st.first == stage) return &st.second;
     return nullptr;
 }
+ws::StageTotals TotalsOf(Assets& a, int stage) { return stage > 0 && stage < (int)a.totals.size() ? a.totals[stage] : ws::StageTotals{}; }
+void Counts(const ws::StageTotals& t, const StageLive& v, int& got, int& all) {
+    got = std::min(Bits(v.shards & 31), t.shards) + std::min(Bits(v.moon), t.moon) + (t.cloud ? v.cloud : 0) + (t.comet ? v.comet : 0);
+    all = t.shards + t.moon + t.cloud + t.comet;
+}
 
-void Portrait(ws::Canvas& c, Assets& a, int ch, int x, int y, int w, int h) {
-    c.Panel(x, y, w, h, kCream, kInk, kLight);
-    const char* pic = ch == 1 ? "sGUI_SoulLink_Turtle" : "sGUI_SoulLink_Duck";
-    if (auto* i = Img(a, pic)) c.Draw(*i, x + (w - i->w) / 2, y + 8);
-    SmallC(c, a, "LEADER", x + w / 2, y + 62, kDim);
-    SmallC(c, a, ch == 1 ? "CHECKERS" : "MARBLES", x + w / 2, y + 75, kInk);
+void Bar(ws::Canvas& c, int x, int y, int w, int got, int all) {
+    c.Pill(x, y, w, 5, kBar, kInk);
+    if (all > 0 && got > 0) {
+        const int fw = std::max(3, (w - 2) * std::min(got, all) / all);
+        c.Fill(x + 1, y + 1, fw, 3, got >= all ? kGold : kGreen);
+        c.Fill(x + 1, y + 1, fw, 1, kLight);
+    }
+}
+
+void Background(ws::Canvas& c, Assets& a, int world) {
+    c.Gradient(kSkyTop, kSkyLow);
+    const ws::Image* map = world > 0 ? Img(a, "sOverworld_W" + std::to_string(world) + "_Rear") : nullptr;
+    if (map) {   // the world's own map, centred, under a plum veil so the cards read well
+        c.DrawPart(*map, (map->w - c.w) / 2, std::max(0, (map->h - c.h) / 2), c.w, c.h, std::max(0, (c.w - map->w) / 2), std::max(0, (c.h - map->h) / 2));
+        for (int y = 0; y < c.h; y++) c.Fill(0, y, c.w, 1, {0x2B, 0x1D, 0x3A, uint8_t(110 + 60 * y / c.h)});
+    } else if (auto* bg = Img(a, "sBackground_2_Cloudscape1")) {
+        c.Draw(*bg, (c.w - bg->w) / 2, c.h - bg->h + 20);
+    }
+}
+
+void Header(ws::Canvas& c, Assets& a, const std::string& title, const std::string& left, const std::string& right) {
+    c.Fill(0, 0, c.w, 25, kHeader);
+    c.Fill(0, 25, c.w, 1, kGold);
+    OutlinedC(c, a, title, c.w / 2, 3, 2);
+    if (!left.empty()) Txt(c, a, left, 6, 8, kGold);
+    if (!right.empty()) TxtR(c, a, right, c.w - 6, 8, kGold);
+}
+
+// A collectible in its socket: the game's colour icon when collected (with the game's own tick),
+// the HUD's stencil, or a faint silhouette, when it is still out there.
+void Socket(ws::Canvas& c, Assets& a, const std::string& on, const std::string& off, bool got, int x, int y, int size) {
+    c.Pill(x, y, size, size, got ? ws::Hex(0x30F2B233) : kSocket, got ? kGoldDark : ws::Hex(0x802B1D3A));
+    const ws::Image* i = Img(a, got ? on : (off.empty() ? on : off));
+    if (!i) return;
+    const int ix = x + (size - i->w) / 2, iy = y + (size - i->h) / 2;
+    if (got || !off.empty()) c.Draw(*i, ix, iy);
+    else c.Silhouette(*i, ix, iy, 1, kGhost);
+    if (got) if (auto* tick = Img(a, "sGUI_ConditionMet")) c.Draw(*tick, x + size - tick->w + 2, y + size - tick->h + 2);
+}
+
+void HeroStage(ws::Canvas& c, Assets& a, int ch, int x, int y, int w) {
+    // the leader stands on a cloud (the animated sprite is its own widget, over this page)
+    if (auto* cloud = Img(a, "sScenery_CloudPlatform_1")) c.DrawPart(*cloud, (cloud->w - w) / 2, 8, w, 40, x, y + 68);
+    const std::string name = ch == 1 ? "CHECKERS" : "MARBLES";
+    const int tw = TextW(c, a, name) + 12;
+    c.Pill(x + (w - tw) / 2, y + 91, tw, 15, kCream, kInk);
+    TxtC(c, a, name, x + w / 2, y + 93, kInk);
+    const int lw = TextW(c, a, "LEADER") + 10;
+    c.Pill(x + (w - lw) / 2, y, lw, 14, kGold, kInk);
+    TxtC(c, a, "LEADER", x + w / 2, y + 2, kInk);
 }
 
 void StageCard(ws::Canvas& c, Assets& a, const PageState& s, int stage, int x, int y, int w, int h) {
     c.Panel(x, y, w, h, kCream, kInk, kLight);
-    const ws::StageTotals t = stage > 0 && stage < (int)a.totals.size() ? a.totals[stage] : ws::StageTotals{};
+    const ws::StageTotals t = TotalsOf(a, stage);
     const StageLive* l = Find(s, stage);
-    const StageLive live = l ? *l : StageLive{};
+    const StageLive v = l ? *l : StageLive{};
+    int got, all; Counts(t, v, got, all);
     char buf[48];
     std::snprintf(buf, sizeof buf, "STAGE %d", stage);
-    Small(c, a, buf, x + 7, y + 5, kInk);
-    if (t.shards == 0 && t.moon == 0 && t.comet == 0) {   // a boss: its reward is the Cloud Coin
+    Txt(c, a, buf, x + 7, y + 5, kInk);
+    if (all > 0) {
+        std::snprintf(buf, sizeof buf, "%d/%d", got, all);
+        TxtR(c, a, buf, x + w - 7, y + 5, got >= all ? kGoldDark : kInk);
+        Bar(c, x + 7, y + 17, w - 14, got, all);
+    }
+    if (t.shards == 0 && t.moon == 0 && t.comet == 0) {
         if (t.cloud) {
-            SmallC(c, a, "BOSS", x + w / 2, y + 30, kDim);
-            Icon(c, a, "sGUI_Icon_CloudCoin", "sGUI_Stencil_CloudCoin", live.cloud != 0, x + w / 2 - 16, y + 44, 2);
+            TxtC(c, a, "BOSS STAGE", x + w / 2, y + 30, kDim);
+            Socket(c, a, "sGUI_Icon_CloudCoin", "sGUI_Stencil_CloudCoin", v.cloud != 0, x + w / 2 - 14, y + 44, 28);
         } else {
-            SmallC(c, a, "NOTHING TO COLLECT", x + w / 2, y + h / 2 - 4, kDim);
+            TxtC(c, a, "NOTHING TO COLLECT", x + w / 2, y + h / 2, kDim);
         }
         return;
     }
-    const int got = Bits(live.shards & 31);
-    Small(c, a, "COMET LETTERS", x + 7, y + 20, kDim);
-    std::snprintf(buf, sizeof buf, "%d/5", got);
-    SmallR(c, a, buf, x + w - 7, y + 20, got == 5 ? kGold : kInk);
-    for (int k = 0; k < 5; k++)
-        Icon(c, a, "sCometShard" + std::to_string(k + 1), "", (live.shards >> k) & 1, x + 1 + k * 30, y + 26);
-    // The bonus row: a Moon Coin per bonus room, then the Cloud and Comet Coins.
-    const int ry = y + 62;
-    int cx = x + 7;
-    if (t.moon) {
-        Small(c, a, "MOON", cx, ry, kDim);
-        for (int k = 0; k < t.moon; k++) Icon(c, a, "sGUI_Icon_MoonCoin", "sGUI_Stencil_MoonCoin", (live.moon >> k) & 1, cx - 4 + k * 14, ry + 9);
-        cx += std::max(36, t.moon * 14 + 6);
+    // C-O-M-E-T: the game's spinning shard, collected or as a faint silhouette
+    const int sw = 28, sx0 = x + (w - sw * 5) / 2 - 2;
+    for (int k = 0; k < 5; k++) {
+        const bool g = (v.shards >> k) & 1;
+        const ws::Image* sh = Img(a, "sCometShard" + std::to_string(k + 1));
+        if (!sh) continue;
+        if (g) c.Draw(*sh, sx0 + k * sw, y + 24);
+        else c.Silhouette(*sh, sx0 + k * sw, y + 24, 1, kGhost);
     }
-    if (t.cloud) {
-        Small(c, a, "CLOUD", cx, ry, kDim);
-        Icon(c, a, "sGUI_Icon_CloudCoin", "sGUI_Stencil_CloudCoin", live.cloud != 0, cx - 1, ry + 9);
-        cx += 40;
-    }
-    if (t.comet) {
-        Small(c, a, "COMET", cx, ry, kDim);
-        Icon(c, a, "sGUI_Icon_CometCoin", "sGUI_Stencil_CometCoin", live.comet != 0, cx - 1, ry + 9);
+    // the bonus row: a socket per Moon Coin, then the Cloud and Comet Coins
+    struct Group { const char* label; int n; std::string on, off; uint32_t bits; };
+    std::vector<Group> gs;
+    if (t.moon) gs.push_back({"MOON", t.moon, "sGUI_Icon_MoonCoin", "sGUI_Stencil_MoonCoin", v.moon});
+    if (t.cloud) gs.push_back({"CLOUD", 1, "sGUI_Icon_CloudCoin", "sGUI_Stencil_CloudCoin", uint32_t(v.cloud)});
+    if (t.comet) gs.push_back({"COMET", 1, "sGUI_Icon_CometCoin", "sGUI_Stencil_CometCoin", uint32_t(v.comet)});
+    const int sock = 18, gap = 2, sep = 6;
+    int total_w = 0;
+    for (auto& g : gs) total_w += std::max(g.n * (sock + gap) - gap, TextW(c, a, g.label));
+    total_w += sep * ((int)gs.size() - 1);
+    int gx = x + (w - total_w) / 2;
+    const int gy = y + 62;
+    for (auto& g : gs) {
+        const int gw = std::max(g.n * (sock + gap) - gap, TextW(c, a, g.label));
+        TxtC(c, a, g.label, gx + gw / 2, gy, kDim);
+        const int ix = gx + (gw - (g.n * (sock + gap) - gap)) / 2;
+        for (int k = 0; k < g.n; k++) Socket(c, a, g.on, g.off, (g.bits >> k) & 1, ix + k * (sock + gap), gy + 11, sock);
+        gx += gw + sep;
     }
 }
 
-void WorldStrip(ws::Canvas& c, Assets& a, const PageState& s, int x, int y, int w, int h) {
+void WorldPath(ws::Canvas& c, Assets& a, const PageState& s, int x, int y, int w, int h) {
     c.Panel(x, y, w, h, kCream, kInk, kLight);
+    if (s.world <= 0 || s.world >= (int)kWorlds.size()) return;
+    const auto& list = kWorlds[s.world];
+    int wg = 0, wa = 0;
+    for (int st : list) { const StageLive* l = Find(s, st); int g, al; Counts(TotalsOf(a, st), l ? *l : StageLive{}, g, al); wg += g; wa += al; }
     char buf[48];
     std::snprintf(buf, sizeof buf, "WORLD %d", s.world);
-    Small(c, a, buf, x + 7, y + 4, kDim);
-    if (s.world <= 0 || s.world >= (int)kWorlds.size()) return;
-    // The world's own totals, right-aligned on the title line.
-    int wg = 0, wa = 0;
-    const auto& list = kWorlds[s.world];
-    for (int st : list) {
-        const ws::StageTotals t = st < (int)a.totals.size() ? a.totals[st] : ws::StageTotals{};
-        const StageLive* l = Find(s, st); const StageLive v = l ? *l : StageLive{};
-        wg += std::min(Bits(v.shards & 31), t.shards) + std::min(Bits(v.moon), t.moon) + (t.cloud ? v.cloud : 0) + (t.comet ? v.comet : 0);
-        wa += t.shards + t.moon + t.cloud + t.comet;
-    }
+    const int lx = x + 7 + TextW(c, a, buf) + 6;
+    Txt(c, a, buf, x + 7, y + 5, kInk);
     std::snprintf(buf, sizeof buf, "%d/%d", wg, wa);
-    SmallR(c, a, buf, x + w - 7, y + 4, wa && wg >= wa ? kGold : kInk);
+    const int rx = x + w - 7 - TextW(c, a, buf) - 6;
+    TxtR(c, a, buf, x + w - 7, y + 5, wa && wg >= wa ? kGoldDark : kInk);
+    if (rx - lx > 12) Bar(c, lx, y + 7, rx - lx, wg, wa);
     const int n = (int)list.size(); if (!n) return;
-    const int tw = std::min(28, (w - 8) / n), tx0 = x + (w - tw * n) / 2;
+    const int step = std::min(26, (w - 16) / std::max(1, n - 1)), x0 = x + (w - step * (n - 1)) / 2, my = y + 36;
+    // the dotted path between the markers, as on the world map
+    for (int i = 0; i + 1 < n; i++)
+        for (int px = x0 + i * step + 8; px < x0 + (i + 1) * step - 7; px += 3) c.Fill(px, my, 2, 2, ws::Hex(0xA02B1D3A));
     for (int i = 0; i < n; i++) {
-        const int st = list[i], tx = tx0 + i * tw, ty = y + 16;
-        const ws::StageTotals t = st < (int)a.totals.size() ? a.totals[st] : ws::StageTotals{};
+        const int st = list[i], cx = x0 + i * step;
+        const ws::StageTotals t = TotalsOf(a, st);
         const StageLive* l = Find(s, st);
-        const StageLive v = l ? *l : StageLive{};
-        const int got = std::min(Bits(v.shards & 31), t.shards) + std::min(Bits(v.moon), t.moon) + (t.cloud ? v.cloud : 0) + (t.comet ? v.comet : 0);
-        const int all = t.shards + t.moon + t.cloud + t.comet;
-        const bool sel = st == s.stage, done = all > 0 && got >= all;
-        c.Panel(tx + 1, ty, tw - 2, h - 21, sel ? kTileSel : (done ? kTileDone : kTile), kInk, kLight);
+        int g, al; Counts(t, l ? *l : StageLive{}, g, al);
+        const bool boss = t.shards == 0 && t.moon == 0 && t.comet == 0 && t.cloud;
+        // a map marker: gold when the stage is complete, white while something is missing, red for a boss
+        const ws::Rgba fill = boss ? ws::Hex(0xFFD8536A) : (al > 0 && g >= al ? kGold : kWhite);
+        c.Pill(cx - 7, my - 5, 14, 10, fill, kInk);
+        c.Fill(cx - 4, my - 4, 8, 1, kLight);
+        if (st == s.stage) {
+            c.Pill(cx - 9, my - 7, 18, 14, ws::Hex(0x00000000), kGoldDark);
+            const char* who = s.ch == 1 ? "sOverworld_Turtle" : "sOverworld_Duck";
+            if (auto* p = Img(a, who)) c.Draw(*p, cx - p->w / 2, my - p->h + 2);
+        }
         std::snprintf(buf, sizeof buf, "%d", st);
-        SmallC(c, a, buf, tx + tw / 2, ty + 3, kInk);
-        if (all == 0) continue;
-        // one dot per item: gold collected, faint missing (letters, moons, cloud, comet)
-        const int per_row = std::max(1, (tw - 6) / 4);
-        int col = 0, dy = ty + 16;
-        const int dx = tx + (tw - per_row * 4 + 1) / 2;
-        auto dot = [&](bool g) {
-            c.Fill(dx + col * 4, dy, 3, 3, g ? kGold : ws::Hex(0x402B1D3A));
-            if (++col == per_row) { col = 0; dy += 4; }
-        };
-        for (int k = 0; k < t.shards; k++) dot((v.shards >> k) & 1);
-        for (int k = 0; k < t.moon; k++) dot((v.moon >> k) & 1);
-        if (t.cloud) dot(v.cloud != 0);
-        if (t.comet) dot(v.comet != 0);
-        if (done) SmallC(c, a, "100%", tx + tw / 2, ty + h - 34, kInk);
+        TxtC(c, a, buf, cx, my + 9, st == s.stage ? kGoldDark : kInk);
+        if (al > 0) Bar(c, cx - 10, my + 23, 20, g, al);
     }
 }
 
-void Totals(ws::Canvas& c, Assets& a, const PageState& s, int x, int y, int w, int h) {
-    c.Panel(x, y, w, h, kCream, kInk, kLight);
+void Collection(ws::Canvas& c, Assets& a, const PageState& s, int x, int y, int w) {
     const char* names[5] = {"COMET LETTERS", "MOON COINS", "CLOUD COINS", "COMET COINS", "SUN COIN"};
     const char* icons[5] = {"sGUI_Icon_CometLetters", "sGUI_Icon_MoonCoin", "sGUI_Icon_CloudCoin", "sGUI_Icon_CometCoin", "sGUI_Icon_SunCoin"};
+    const int row = 18;
+    c.Panel(x, y, w, 5 * row + 10, kCream, kInk, kLight);
+    int cmax = 0;
+    for (int i = 0; i < 5; i++) { char b[24]; std::snprintf(b, sizeof b, "%d/%d", s.tot[i], s.max[i]); cmax = std::max(cmax, TextW(c, a, b)); }
+    const int bx = x + 24 + TextW(c, a, "COMET LETTERS") + 6, bw = w - 6 - cmax - 6 - (bx - x);
     for (int i = 0; i < 5; i++) {
-        const int ry = y + 8 + i * 17;
-        if (auto* im = Img(a, icons[i])) c.Draw(*im, x + 6, ry - 3);
-        Small(c, a, names[i], x + 26, ry, kInk);
+        const int ry = y + 6 + i * row;
+        if (auto* im = Img(a, icons[i])) c.Draw(*im, x + 5, ry);
+        Txt(c, a, names[i], x + 24, ry + 3, kInk);
         char buf[24]; std::snprintf(buf, sizeof buf, "%d/%d", s.tot[i], s.max[i]);
-        SmallR(c, a, buf, x + w - 8, ry, s.tot[i] >= s.max[i] && s.max[i] > 0 ? kGold : kInk);
+        TxtR(c, a, buf, x + w - 6, ry + 3, s.tot[i] >= s.max[i] && s.max[i] > 0 ? kGoldDark : kInk);
+        if (bw > 12) Bar(c, bx, ry + 6, bw, s.tot[i], s.max[i]);
     }
 }
 
 std::vector<uint8_t> Render(Assets& a, const PageState& s) {
     ws::Canvas c(kLogicalW, kLogicalH);
-    Background(c, a);
+    Background(c, a, (s.mode == 1 || s.mode == 2) ? s.world : 0);
     char buf[48];
     if (s.mode == 1 || s.mode == 2) {
-        std::snprintf(buf, sizeof buf, s.mode == 1 ? "WORLD %d" : "WORLD %d MAP", s.world);
-        HeadC(c, a, s.world ? buf : (s.mode == 2 ? "MAP" : "STAGE"), kLogicalW / 2, 6);
-        Portrait(c, a, s.ch, 6, 32, 70, 90);
-        if (s.stage > 0) StageCard(c, a, s, s.stage, 82, 32, 160, 90);
-        else { c.Panel(82, 32, 160, 90, kCream, kInk, kLight); SmallC(c, a, "CHOOSE A STAGE", 162, 72, kDim); }
-        WorldStrip(c, a, s, 6, 128, 236, 82);
+        std::snprintf(buf, sizeof buf, "WORLD %d", s.world);
+        Header(c, a, s.world ? buf : "WINDSWEPT", s.mode == 2 ? "MAP" : "STAGE", "");
+        HeroStage(c, a, s.ch, 4, 31, 88);
+        if (s.stage > 0) StageCard(c, a, s, s.stage, 96, 31, 148, 106);
+        else { c.Panel(96, 31, 148, 106, kCream, kInk, kLight); TxtC(c, a, "CHOOSE A STAGE", 170, 80, kDim); }
+        WorldPath(c, a, s, 4, 142, 240, 70);
     } else {
-        HeadC(c, a, "COLLECTION", kLogicalW / 2, 6);
-        Totals(c, a, s, 34, 34, 180, 92);
-        if (auto* d = Img(a, "sDuck_Idle")) c.Draw(*d, 28, 120, 2);
-        if (auto* t = Img(a, "sTurtle_Idle")) c.Draw(*t, 132, 120, 2, {255, 255, 255, 255}, true);
-        if (!s.ready) SmallC(c, a, "WAITING FOR THE GAME", kLogicalW / 2, 204, kInk);
+        Header(c, a, "COLLECTION", "", "");
+        Collection(c, a, s, 20, 34, 208);
+        if (auto* cloud = Img(a, "sScenery_CloudPlatform_1")) c.Draw(*cloud, (c.w - cloud->w) / 2, 158);
+        if (auto* d = Img(a, "sDuck_Idle")) c.Draw(*d, 80, 153, 1);
+        if (auto* t = Img(a, "sTurtle_Idle")) c.Draw(*t, 124, 153, 1, {255, 255, 255, 255}, true);
+        if (!s.ready) OutlinedC(c, a, "WAITING FOR THE GAME", kLogicalW / 2, 200);
     }
     return c.Scaled(kScale);
+}
+
+// The leader, animated: its own small image over the page (module:ws:hero:<who>:<frame>).
+// Its widget (manifest.json "ws.hero") covers logical (0, 32) to (88, 120) of the page: x20 y160, 440 x 440 on the panel.
+constexpr int kHeroScale = 2, kHeroSize = 44;
+std::vector<uint8_t> RenderHero(Assets& a, int who, int frame, int& w, int& h) {
+    const auto& fr = a.anim[who == 1 ? "sTurtle_Idle" : "sDuck_Idle"];
+    ws::Canvas c(kHeroSize * kHeroScale, kHeroSize * kHeroScale);
+    if (!fr.empty()) c.Draw(fr[size_t(frame) % fr.size()], 0, 0, kHeroScale, {255, 255, 255, 255}, who == 1);
+    w = c.w * kScale; h = c.h * kScale;
+    return c.Scaled(kScale, true);
 }
 
 // ---- Module callbacks -----------------------------------------------------------------------
@@ -365,84 +433,133 @@ void* Create(const EdenDsmodHostApi* host, const char*) {
         auto* in = new Instance();
         in->host = *host;
         in->live.Reset(&in->host);
-        Log(*host, EDEN_DSMOD_LOG_INFO, "module 1.0.0 for build %s, main at %#llx", kBuild, (unsigned long long)host->main_base);
+        Log(*host, EDEN_DSMOD_LOG_INFO, "module 1.1 for build %s, main at %#llx", kBuild, (unsigned long long)host->main_base);
         return in;
     } catch (...) { return nullptr; }
 }
 
 void Destroy(void* p) { delete static_cast<Instance*>(p); }
 
+// The leader: the player instance the game controls (global "player"), by its isDuck / isTurtle,
+// else its player_Character; else the team order (array_Characters[0]); else the global.
+int Leader(Instance* in, std::string& why) {
+    ws::Live& L = in->live;
+    const uint64_t inst = L.InstanceOf(L.GlobalVar(ws::Live::kPlayer));
+    char b[200];
+    const double d = L.InstanceNumber(inst, ws::Live::kIsDuck), t = L.InstanceNumber(inst, ws::Live::kIsTurtle);
+    const double pc = L.InstanceNumber(inst, ws::Live::kPlayerCharacter);
+    double order0 = NAN;
+    auto ord = L.Items(L.GlobalVar(ws::Live::kArrCharacters), 8);
+    if (!ord.empty()) { ws::Live::RV r; if (L.Value(ord[0], r)) order0 = r.num; }
+    const double g = L.Number(ws::Live::kPlayerCharacter);
+    std::snprintf(b, sizeof b, "player kind %u inst %#llx isDuck %g isTurtle %g player_Character %g / global %g, array_Characters[0] %g",
+                  L.Kind(ws::Live::kPlayer), (unsigned long long)inst, d, t, pc, g, order0);
+    why = b;
+    if (!std::isnan(d) || !std::isnan(t)) return (!std::isnan(t) && t > 0.5) ? 1 : ((!std::isnan(d) && d > 0.5) ? 0 : 1);
+    if (!std::isnan(pc)) return pc > 0.5 ? 1 : 0;
+    if (!std::isnan(order0)) return order0 > 0.5 ? 1 : 0;
+    return !std::isnan(g) && g > 0.5 ? 1 : 0;
+}
+
+StageLive ReadStage(ws::Live& L, int row) {
+    StageLive l; uint32_t b;
+    if (L.StageBits(ws::Live::kArrShards, row, b)) l.shards = b & 31;
+    if (L.StageBits(ws::Live::kArrMoon, row, b)) l.moon = b;
+    if (L.StageBits(ws::Live::kArrCloud, row, b)) l.cloud = b ? 1 : 0;
+    if (L.StageBits(ws::Live::kArrComet, row, b)) l.comet = b ? 1 : 0;
+    return l;
+}
+
 void Sample(void* p, const EdenDsmodHostApi* host) {
     auto* in = static_cast<Instance*>(p);
     try {
         in->host = *host; in->live.SetHost(&in->host);
         in->ticks++;
-        PageState s;
-        // Static tables from the worker, once.
         if (!in->tables_ready.load()) {
             std::lock_guard<std::mutex> g(in->assets->mu);
             if (in->assets->tried && in->assets->ok) {
                 std::lock_guard<std::mutex> g2(in->tables_mu);
                 in->totals = in->assets->totals; in->rooms = in->assets->rooms;
+                in->idle_frames[0] = std::max<int>(1, (int)in->assets->anim["sDuck_Idle"].size());
+                in->idle_frames[1] = std::max<int>(1, (int)in->assets->anim["sTurtle_Idle"].size());
                 in->tables_ready = true;
             }
         }
-        s.ready = in->tables_ready ? 1 : 0;
-        if (in->ticks % 15 != 1 && !in->last_key.empty()) {   // read the game 4 times a second
+        // the leader's animation, 12 frames a second
+        const bool hero = in->mode == 1 || in->mode == 2;
+        if (hero) {
+            char hk[64];
+            std::snprintf(hk, sizeof hk, "module:ws:hero:%d:%d", in->leader, int((in->ticks / 5) % in->idle_frames[in->leader]));
+            host->publish_text(host->userdata, "ws.hero", hk);
+        }
+        host->publish_i64(host->userdata, "ws.hero_on", hero ? 1 : 0);
+        if (in->ticks % 6 != 1 && !in->last_key.empty()) {   // the game itself is read 10 times a second
             host->publish_text(host->userdata, "ws.page", in->last_key.c_str());
-            host->publish_i64(host->userdata, "ws.ready", s.ready);
             return;
         }
-        const bool ids = in->live.ResolveIds();
+        PageState s;
+        s.ready = in->tables_ready ? 1 : 0;
+        ws::Live& L = in->live;
+        const bool ids = L.ResolveIds();
         if (ids && !in->logged_ids) {
             in->logged_ids = true;
-            Log(*host, EDEN_DSMOD_LOG_INFO, "globals found: stageNumber #%d, array_CometShards #%d, player_Character #%d",
-                in->live.Id(ws::Live::kStageNumber), in->live.Id(ws::Live::kArrShards), in->live.Id(ws::Live::kPlayerCharacter));
+            Log(*host, EDEN_DSMOD_LOG_INFO, "globals found: stageNumber #%d, array_CometShards #%d, player #%d", L.Id(ws::Live::kStageNumber), L.Id(ws::Live::kArrShards), L.Id(ws::Live::kPlayer));
         }
-        if (in->live.BadName() && in->ticks < 20) Log(*host, EDEN_DSMOD_LOG_WARNING, "a variable record does not hold its name: another build of main?");
-        const int room = in->live.Room();
+        if (L.BadName() && in->ticks < 30) Log(*host, EDEN_DSMOD_LOG_WARNING, "a variable record does not hold its name: another build of main?");
+        const int room = L.Room();
         std::string rn;
         if (s.ready && room >= 0 && room < (int)in->rooms.size()) rn = in->rooms[room];
         int room_stage = 0;
         if (rn.size() > 1 && rn[0] == 's' && rn[1] >= '0' && rn[1] <= '9') room_stage = std::atoi(rn.c_str() + 1);
-        const int ch = (int)in->live.Number(ws::Live::kPlayerCharacter, 0);
-        s.ch = ch == 1 ? 1 : 0;
+        std::string why;
+        s.ch = in->leader = Leader(in, why);
+        if (why != in->last_leader_log && (in->ticks < 600 || why.substr(0, 40) != in->last_leader_log.substr(0, 40))) {
+            Log(*host, EDEN_DSMOD_LOG_INFO, "leader %s: %s", s.ch == 1 ? "Checkers" : "Marbles", why.c_str());
+            in->last_leader_log = why;
+        }
+        const int game_stage = (int)L.Number(ws::Live::kStageNumber, 0);
         if (room_stage > 0) {
             s.mode = 1; s.stage = room_stage; s.world = WorldOf(room_stage);
+            // the game indexes its arrays by stageNumber: learn it when it is not the room's number
+            if (game_stage > 0 && game_stage != room_stage && !in->index_of.count(room_stage)) {
+                in->index_of[room_stage] = game_stage;
+                Log(*host, EDEN_DSMOD_LOG_INFO, "stage %d is row %d of the game's arrays", room_stage, game_stage);
+            }
         } else if (rn.size() == 2 && rn[0] == 'w' && rn[1] >= '1' && rn[1] <= '8') {
             s.mode = 2; s.world = rn[1] - '0';
-            const int sel = (int)in->live.Number(ws::Live::kHudStageNumber, 0);
+            const int sel = (int)L.Number(ws::Live::kHudStageNumber, 0);
             s.stage = WorldOf(sel) == s.world ? sel : 0;
         }
-        // Collected, per stage; the world's stages go into the key, every stage into the totals.
+        in->mode = s.mode;
+        auto row_of = [&](int st) { auto it = in->index_of.find(st); return it != in->index_of.end() ? it->second : st; };
         const int max_stage = s.ready ? (int)in->totals.size() : 0;
         for (int st = 1; st < max_stage; st++) {
             const ws::StageTotals& t = in->totals[st];
             if (!t.exists) continue;
-            StageLive l;
-            uint32_t b;
-            if (in->live.StageBits(ws::Live::kArrShards, st, b)) l.shards = b & 31;
-            if (in->live.StageBits(ws::Live::kArrMoon, st, b)) l.moon = b;
-            if (in->live.StageBits(ws::Live::kArrCloud, st, b)) l.cloud = b ? 1 : 0;
-            if (in->live.StageBits(ws::Live::kArrComet, st, b)) l.comet = b ? 1 : 0;
-            if (t.shards) { s.tot[0] += Bits(l.shards & 31); s.max[0] += 5; }
+            const StageLive l = ReadStage(L, row_of(st));
+            if (t.shards) { s.tot[0] += std::min(Bits(l.shards & 31), 5); s.max[0] += 5; }
             if (t.moon) { s.tot[1] += std::min(Bits(l.moon), t.moon); s.max[1] += t.moon; }
             if (t.cloud) { s.tot[2] += l.cloud; s.max[2] += 1; }
             if (t.comet) { s.tot[3] += l.comet; s.max[3] += 1; }
             if (s.world > 0 && WorldOf(st) == s.world) s.stages.push_back({st, l});
         }
-        s.tot[4] = in->live.Number(ws::Live::kSunCoin, 0) > 0.5 ? 1 : 0;
+        s.tot[4] = L.Number(ws::Live::kSunCoin, 0) > 0.5 ? 1 : 0;
         if (ids && s.ready && !in->logged_shapes) {
             in->logged_shapes = true;
-            Log(*host, EDEN_DSMOD_LOG_INFO, "array_CometShards %s", in->live.Shape(ws::Live::kArrShards).c_str());
-            Log(*host, EDEN_DSMOD_LOG_INFO, "array_MoonCoins %s", in->live.Shape(ws::Live::kArrMoon).c_str());
-            Log(*host, EDEN_DSMOD_LOG_INFO, "array_CloudCoins %s", in->live.Shape(ws::Live::kArrCloud).c_str());
-            Log(*host, EDEN_DSMOD_LOG_INFO, "array_CometCoins %s", in->live.Shape(ws::Live::kArrComet).c_str());
+            for (auto v : {ws::Live::kArrShards, ws::Live::kArrMoon, ws::Live::kArrCloud, ws::Live::kArrComet, ws::Live::kArrCharacters})
+                Log(*host, EDEN_DSMOD_LOG_INFO, "global #%d: %s", L.Id(v), L.Shape(v).c_str());
         }
-        if (room != in->last_room || ch != in->last_char) {
-            Log(*host, EDEN_DSMOD_LOG_INFO, "room %d (%s), stageNumber %g, HUD_StageNumber %g, player_Character %d, page mode %d stage %d",
-                room, rn.c_str(), in->live.Number(ws::Live::kStageNumber, -1), in->live.Number(ws::Live::kHudStageNumber, -1), ch, s.mode, s.stage);
-            in->last_room = room; in->last_char = ch;
+        if (s.mode == 1) {   // the stage being played: its row, logged when it changes
+            const int row = row_of(s.stage);
+            const StageLive l = ReadStage(L, row);
+            char b[160];
+            std::snprintf(b, sizeof b, "stage %d (row %d, stageNumber %d): letters %#x, moon %#x, cloud %d, comet %d", s.stage, row, game_stage, l.shards, l.moon, l.cloud, l.comet);
+            if (b != in->last_row_log) { Log(*host, EDEN_DSMOD_LOG_INFO, "%s", b); in->last_row_log = b; }
+        }
+        if (room != in->last_room) {
+            Log(*host, EDEN_DSMOD_LOG_INFO, "room %d (%s), stageNumber %d, HUD_StageNumber %g, page mode %d stage %d", room, rn.c_str(), game_stage,
+                L.Number(ws::Live::kHudStageNumber, -1), s.mode, s.stage);
+            in->last_room = room;
         }
         in->last_key = Encode(s);
         host->publish_text(host->userdata, "ws.page", in->last_key.c_str());
@@ -462,12 +579,15 @@ EdenDsmodBool LoadImage(void* p, const EdenDsmodHostApi* host, const char* key, 
         std::shared_ptr<Assets> a = in->assets;
         std::lock_guard<std::mutex> g(a->mu);
         if (!LoadAssets(*a, host)) return EDEN_DSMOD_FALSE;
-        PageState s;
-        if (std::strcmp(key, "module:ws:boot") == 0) {
-            s.ready = 0;
-        } else if (!Decode(key, s)) {
-            return EDEN_DSMOD_FALSE;
+        int who = 0, frame = 0;
+        if (std::sscanf(key, "module:ws:hero:%d:%d", &who, &frame) == 2) {
+            int w = 0, h = 0;
+            std::vector<uint8_t> px = RenderHero(*a, who, frame, w, h);
+            sink(receiver, (uint32_t)w, (uint32_t)h, px.data(), px.size());
+            return EDEN_DSMOD_TRUE;
         }
+        PageState s;
+        if (!Decode(key, s)) return EDEN_DSMOD_FALSE;
         std::vector<uint8_t> px = Render(*a, s);
         sink(receiver, kLogicalW * kScale, kLogicalH * kScale, px.data(), px.size());
         return EDEN_DSMOD_TRUE;

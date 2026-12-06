@@ -52,6 +52,25 @@ public:
                     for (int dx = 0; dx < scale; dx++) Blend(x + i * scale + dx, y + j * scale + dy, c);
             }
     }
+    // Part of an image (sx, sy, sw, sh) at (x, y).
+    void DrawPart(const Image& im, int sx, int sy, int sw, int sh, int x, int y, Rgba tint = {255, 255, 255, 255}) {
+        if (!im.ok()) return;
+        for (int j = 0; j < sh; j++)
+            for (int i = 0; i < sw; i++) {
+                const int u = sx + i, v = sy + j;
+                if (u < 0 || v < 0 || u >= im.w || v >= im.h) continue;
+                const uint8_t* s = &im.px[(size_t(v) * im.w + u) * 4];
+                if (!s[3]) continue;
+                Blend(x + i, y + j, {uint8_t(s[0] * tint.r / 255), uint8_t(s[1] * tint.g / 255), uint8_t(s[2] * tint.b / 255), uint8_t(s[3] * tint.a / 255)});
+            }
+    }
+    // A pill: a rounded bar, 2 px corners.
+    void Pill(int x, int y, int ww, int hh, Rgba fill, Rgba line) {
+        Fill(x + 2, y, ww - 4, 1, line); Fill(x + 2, y + hh - 1, ww - 4, 1, line);
+        Fill(x, y + 2, 1, hh - 4, line); Fill(x + ww - 1, y + 2, 1, hh - 4, line);
+        Blend(x + 1, y + 1, line); Blend(x + ww - 2, y + 1, line); Blend(x + 1, y + hh - 2, line); Blend(x + ww - 2, y + hh - 2, line);
+        Fill(x + 2, y + 1, ww - 4, hh - 2, fill); Fill(x + 1, y + 2, 1, hh - 4, fill); Fill(x + ww - 2, y + 2, 1, hh - 4, fill);
+    }
     // A sprite as a flat silhouette (a missing collectible): every opaque pixel in one colour.
     void Silhouette(const Image& im, int x, int y, int scale, Rgba c) {
         if (!im.ok()) return;
@@ -144,13 +163,13 @@ public:
     void TextShadow(const Font& f, const std::string& s, int x, int y, Rgba c, Rgba shadow) {
         Text(f, s, x + 1, y + 1, shadow); Text(f, s, x, y, c);
     }
-    // Nearest-neighbour upscale into a w*k x h*k RGBA buffer.
-    std::vector<uint8_t> Scaled(int k) const {
+    // Nearest-neighbour upscale into a w*k x h*k RGBA buffer (opaque unless keep_alpha).
+    std::vector<uint8_t> Scaled(int k, bool keep_alpha = false) const {
         std::vector<uint8_t> out(size_t(w) * k * h * k * 4);
         for (int y = 0; y < h * k; y++) {
             const uint8_t* srow = &px[size_t(y / k) * w * 4];
             uint8_t* d = &out[size_t(y) * w * k * 4];
-            for (int x = 0; x < w * k; x++) { const uint8_t* s = srow + (x / k) * 4; d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = 255; d += 4; }
+            for (int x = 0; x < w * k; x++) { const uint8_t* s = srow + (x / k) * 4; d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = keep_alpha ? s[3] : 255; d += 4; }
         }
         return out;
     }

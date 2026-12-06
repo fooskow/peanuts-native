@@ -15,9 +15,16 @@
 //     (array_length, main+0x1044070; array element store, main+0xF835C0).
 //   - The current room index is an int32 at main+0x2187250 (the builtin "room" getter,
 //     main+0x11E59E0).
+//   - An instance by its id (id > 99999): the runner's id map at main+0x216BA58 is
+//     {Bucket* buckets; uint32 mask}, a bucket's first 8 bytes are a chain of nodes
+//     {...; Node* next at +0x08; int32 id at +0x10; CInstance* at +0x18} (the instance
+//     iterator's set-up, main+0x10FAC24). An instance keeps its variables as the global does.
+//   - A reference RValue (kind 15) holds the id in its low 32 bits; a kind 6 one a pointer.
+//   - A string RValue (kind 1) points to {const char* text; ...}.
 #pragma once
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -29,6 +36,7 @@ namespace ws {
 struct LiveOffsets {
     uint64_t global_ptr = 0x2186EA8;
     uint64_t room_index = 0x2187250;
+    uint64_t id_map = 0x216BA58;
 };
 
 class Live {
@@ -36,6 +44,7 @@ public:
     enum Var {
         kStageNumber, kHudStageNumber, kPlayerCharacter, kPlayerTeamOrder,
         kArrShards, kArrMoon, kArrCloud, kArrComet, kSunCoin, kCoins, kIsOverworld, kInBonus,
+        kPlayer, kIsDuck, kIsTurtle, kArrCharacters,
         kVarCount
     };
 
@@ -55,6 +64,8 @@ public:
             {0x194D8A0, "array_CloudCoins"},  {0x194D8B0, "array_CometCoins"},
             {0x194F410, "collected_SunCoin"}, {0x194F270, "coins"},
             {0x1954950, "isOverworldRoom"},   {0x1954880, "isInBonusStage"},
+            {0x1957890, "player"},            {0x1954710, "isDuck"},
+            {0x1954BC0, "isTurtle"},          {0x194D890, "array_Characters"},
         };
         bool all = true;
         for (int i = 0; i < kVarCount; i++) {
@@ -117,12 +128,48 @@ public:
         double d; std::memcpy(&d, &r.v, 8);
         switch (out.kind) {
         case 0: case 13: out.num = d; break;
+        case 1: {   // a string: "1" / "true" read as numbers, anything else NaN
+            uint64_t ref = r.v, txt = 0; char b[16] = {0};
+            if (ref && Read(ref, &txt, 8) && txt && Read(txt, b, 15)) {
+                if (!std::strcmp(b, "true")) out.num = 1; else if (!std::strcmp(b, "false")) out.num = 0;
+                else { char* e = nullptr; double v = std::strtod(b, &e); out.num = (e && e != b) ? v : NAN; }
+            } else out.num = NAN;
+            break;
+        }
         case 7: out.num = (double)(int32_t)r.v; break;
         case 10: out.num = (double)(int64_t)r.v; break;
         default: out.num = NAN; break;
         }
         return true;
     }
+    // The instance an RValue names (a pointer, a reference or an instance id), 0 when none.
+    uint64_t InstanceOf(uint64_t rvalue_addr) {
+        RV r; if (!Value(rvalue_addr, r)) return 0;
+        if (r.kind == 6) return r.raw;
+        int64_t id = -1;
+        if (r.kind == 15) id = (int32_t)(uint32_t)r.raw;
+        else if (!std::isnan(r.num)) id = (int64_t)r.num;
+        if (id <= 99999 || id > 0x7FFFFFFF) return 0;
+        struct { uint64_t buckets; uint32_t mask; } m;
+        if (!Read(base_ + off_.id_map, &m, 12) || !m.buckets) return 0;
+        uint64_t node = 0;
+        if (!Read(m.buckets + uint64_t(uint32_t(id) & m.mask) * 16, &node, 8)) return 0;
+        for (int hop = 0; node && hop < 64; hop++) {
+            int32_t key = 0; uint64_t next = 0, inst = 0;
+            if (!Read(node + 0x10, &key, 4)) return 0;
+            if (key == (int32_t)id) { Read(node + 0x18, &inst, 8); return inst; }
+            if (!Read(node + 0x08, &next, 8)) return 0;
+            node = next;
+        }
+        return 0;
+    }
+    // A variable of an instance, as a number (NaN when absent).
+    double InstanceNumber(uint64_t inst, Var v) {
+        if (!inst || ids_[v] < 0) return NAN;
+        RV r; if (!Value(InstanceVar(inst, ids_[v]), r)) return NAN;
+        return r.num;
+    }
+    uint32_t Kind(Var v) { RV r; return Value(GlobalVar(v), r) ? r.kind : 0xffffff; }
     double Number(Var v, double fallback = NAN) {
         RV r; if (!Value(GlobalVar(v), r) || std::isnan(r.num)) return fallback;
         return r.num;
