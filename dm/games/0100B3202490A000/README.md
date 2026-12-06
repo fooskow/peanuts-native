@@ -20,7 +20,7 @@ It renders with **OpenGL**, as [Well Dweller](../0100217023F6C000/README.md) doe
 | `sys_resource 0x0`; `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000` | [`game.tsv`](game.tsv) | the survey's guess (`dm/games/profile_guess.py`): the NPDM declares no system resource. The rewritten modules take about 55 MB, under the default 64 MB, so there is no `mem_used` |
 | `fps_limit 60` | [`game.tsv`](game.tsv) | GameMaker steps its game once per frame at its game speed (60): the frame limit holds the swaps to it |
 | no `thermal_cap` | [`game.tsv`](game.tsv) | at 30 the game would run at half speed |
-| `shader_note … no NVN shaders`, empty tables | [`game.tsv`](game.tsv) | the runner writes GLSL ES 1.00 at run time, and the system's OpenGL ES compiles it as it is. There is no shader table: the build expects no NVN shaders (`ShaderLibs.noNvnShaders`) |
+| `shader_note … no NVN shaders`, the six shader tables empty | [`game.tsv`](game.tsv) | the runner writes GLSL ES 1.00 at run time, and the system's OpenGL ES compiles it as it is. The build expects no NVN shaders (`ShaderLibs.noNvnShaders`), but its shaders step still reads every table, as for Hades: with `shader_pairs.tsv` missing it stopped with `FileNotFoundError … shader_pairs.tsv (dmsh_build.py:883)` (fork build 16, on the AYN Thor) |
 
 ## Android: the GL window
 
