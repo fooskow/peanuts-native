@@ -95,7 +95,6 @@ struct Instance {
     std::string last_leader_log, last_row_log, last_trace, last_raw;
     int traces = 0;
     uint64_t reads = 0;
-    std::map<int, int> index_of;   // (kept empty: a stage's row is its room's number)
     int mismatch_logs = 0;
     int obj[7] = {-1, -1, -1, -1, -1, -1, -1};
     std::string last_gui_log;
@@ -203,6 +202,7 @@ bool LoadAssets(Assets& a, const EdenDsmodHostApi* host) {
         for (int k = 0; k < frames; k++) { ws::Image im; if (a.gm.Sprite(n, k, im)) a.anim[n].push_back(std::move(im)); }
     }
     const bool font = a.gm.LoadFont("fMenu", a.menu);
+    ws::SymmetricMW(a.menu);
     a.totals = a.gm.StageTable();
     a.rooms = a.gm.Rooms();
     const char* objs[7] = {"oCometShard", "oMoonCoin", "oCloudCoin", "oCometCoin", "oPlayer1", "oPlayer2", "oGUI_Overworld"};
@@ -462,7 +462,7 @@ void* Create(const EdenDsmodHostApi* host, const char*) {
         auto* in = new Instance();
         in->host = *host;
         in->live.Reset(&in->host);
-        Log(*host, EDEN_DSMOD_LOG_INFO, "module 1.1 for build %s, main at %#llx", kBuild, (unsigned long long)host->main_base);
+        Log(*host, EDEN_DSMOD_LOG_INFO, "module 1.2 for build %s, main at %#llx", kBuild, (unsigned long long)host->main_base);
         return in;
     } catch (...) { return nullptr; }
 }
@@ -618,13 +618,11 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
         const int game_stage = (int)L.Number(ws::Live::kStageNumber, 0);
         if (room_stage > 0) {
             s.mode = 1; s.stage = room_stage; s.world = WorldOf(room_stage);
-            // A stage's row is its room's number: stageNumber equals it while the stage is played (the
-            // owner's logs: 3 in s3), and the game moves stageNumber on before the room changes at the
-            // end of a stage, so it is only logged, never learned (1.0.5 learned it there, and the stage
-            // just finished then read another stage's row: 0 on the map).
+            // The stage is its room's number (sN): stageNumber equals it while the stage is played, and the
+            // game moves stageNumber on before the room changes at the end of a stage, so it is only logged.
             if (game_stage > 0 && game_stage != room_stage && in->mismatch_logs < 8) {
                 in->mismatch_logs++;
-                Log(*host, EDEN_DSMOD_LOG_INFO, "in %s stageNumber is %d (the row read stays %d)", rn.c_str(), game_stage, room_stage);
+                Log(*host, EDEN_DSMOD_LOG_INFO, "in %s stageNumber is %d (the stage read stays %d)", rn.c_str(), game_stage, room_stage);
             }
         } else if (rn.size() == 2 && rn[0] == 'w' && rn[1] >= '1' && rn[1] <= '8') {
             s.mode = 2; s.world = rn[1] - '0';
@@ -636,7 +634,12 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
         if (room_stage > 0) { const size_t bpos = rn.find('b'); if (bpos != std::string::npos) bonus = std::atoi(rn.c_str() + bpos + 1); }
         if (s.mode == 1 && s.ready) ScanRoom(in, room, room_stage, bonus);
         else if (s.mode != 1) { in->run_stage = 0; in->run = StageLive{}; in->alive.clear(); }
-        auto row_of = [&](int st) { auto it = in->index_of.find(st); return it != in->index_of.end() ? it->second : st; };
+        // Stage N's collectibles are in row N - 1 of every per-stage array: collectible_Save and the map's
+        // GUI (oGUI_Overworld_Step_2) both index them by stageNumber - 1 (only array_StageClears goes
+        // through convert_ToStageClearIndex). The owner's 1.0.7 log: stage 3 on the map, the game's GUI
+        // says cloud collected and no Comet Coin, and row 2 holds exactly that (E missing, as on his top
+        // screen); row 3, read until 1.0.7, was empty.
+        auto row_of = [](int st) { return st - 1; };
         const int max_stage = s.ready ? (int)in->totals.size() : 0;
         for (int st = 1; st < max_stage; st++) {
             const ws::StageTotals& t = in->totals[st];
@@ -658,10 +661,11 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
                 if (l.shards || l.moon || l.cloud || l.comet) { char b[48]; std::snprintf(b, sizeof b, " %d:%x/%x/%d/%d", st, l.shards, l.moon, l.cloud, l.comet); got += b; }
             }
             Log(*host, EDEN_DSMOD_LOG_INFO, "collected so far (stage:letters/moon/cloud/comet):%s", got.empty() ? " nothing" : got.c_str());
-            for (int st = 0; st < 64; st++) {
-                const std::string raw = L.RawRow(ws::Live::kArrShards, st) + " " + L.RawRow(ws::Live::kArrMoon, st) + " " + L.RawRow(ws::Live::kArrCloud, st) + " " + L.RawRow(ws::Live::kArrComet, st);
-                if (raw.find(":1") != std::string::npos || raw.find(":2") != std::string::npos || st < 2)
-                    Log(*host, EDEN_DSMOD_LOG_INFO, "row %d (room s%d places letters %d moon %d cloud %d comet %d): %s", st, st,
+            for (int st = 1; st < 64; st++) {
+                const int r = row_of(st);
+                const std::string raw = L.RawRow(ws::Live::kArrShards, r) + " " + L.RawRow(ws::Live::kArrMoon, r) + " " + L.RawRow(ws::Live::kArrCloud, r) + " " + L.RawRow(ws::Live::kArrComet, r);
+                if (raw.find(":1") != std::string::npos || raw.find(":2") != std::string::npos)
+                    Log(*host, EDEN_DSMOD_LOG_INFO, "stage %d, row %d (room s%d places letters %d moon %d cloud %d comet %d): %s", st, r, st,
                         st < max_stage ? in->totals[st].shards : -1, st < max_stage ? in->totals[st].moon : -1, st < max_stage ? in->totals[st].cloud : -1, st < max_stage ? in->totals[st].comet : -1, raw.c_str());
             }
             for (auto v : {ws::Live::kArrShards, ws::Live::kArrMoon, ws::Live::kArrCloud, ws::Live::kArrComet, ws::Live::kArrCharacters})
@@ -699,8 +703,9 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
             if (g != in->last_gui_log) { Log(*host, EDEN_DSMOD_LOG_INFO, "%s", g.c_str()); in->last_gui_log = g; }
         }
         if (s.mode == 2 && s.stage > 0) {
-            const std::string raw = L.RawRow(ws::Live::kArrShards, s.stage) + " " + L.RawRow(ws::Live::kArrMoon, s.stage) + " " + L.RawRow(ws::Live::kArrCloud, s.stage) + " " + L.RawRow(ws::Live::kArrComet, s.stage);
-            if (raw != in->last_raw) { Log(*host, EDEN_DSMOD_LOG_INFO, "map cursor on stage %d, its rows: %s", s.stage, raw.c_str()); in->last_raw = raw; }
+            const int r = row_of(s.stage);
+            const std::string raw = L.RawRow(ws::Live::kArrShards, r) + " " + L.RawRow(ws::Live::kArrMoon, r) + " " + L.RawRow(ws::Live::kArrCloud, r) + " " + L.RawRow(ws::Live::kArrComet, r);
+            if (raw != in->last_raw) { Log(*host, EDEN_DSMOD_LOG_INFO, "map cursor on stage %d, row %d: %s", s.stage, r, raw.c_str()); in->last_raw = raw; }
         }
         if (room != in->last_room) {
             Log(*host, EDEN_DSMOD_LOG_INFO, "room %d (%s), stageNumber %d, HUD_StageNumber %g, page mode %d stage %d", room, rn.c_str(), game_stage,

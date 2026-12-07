@@ -16,7 +16,9 @@ A second-screen companion for Windswept (`0100B3202490A000`, update 1.0.2, main 
 `array_CloudCoins`, `array_CometCoins`, `collected_SunCoin`, `stageNumber`, `HUD_StageNumber`, and
 the room index. Its head comment gives every address and the code it was read from. The game writes
 these arrays when the HUD's pick-up animation ends (`gml_Script_collectible_Save`, from
-`gml_Object_oStage_Step_2` and `gml_Script_setGUI`), indexed by `stageNumber`.
+`gml_Object_oStage_Step_2` and `gml_Script_setGUI`): stage N is row N - 1 (`stageNumber - 1`, the
+same index `gml_Object_oGUI_Overworld_Step_2` reads them with for the map), and a collected element
+holds 2, the only value that map counts.
 
 The game writes those arrays when a stage is finished (the owner's test: Moon Coins and letters
 show up at the end of the stage, not when picked up). So during a stage the module also walks the
@@ -57,6 +59,14 @@ collectibles show only once a stage is finished and the leader never followed a 
 1.0.4. 1.0.5 adds the room watch and reads the leader from the player instances; its log lines
 ("room sN: alive letters ...; picked up this visit ...", "leader ...: oPlayer1 #... isCompanion
 ...") say what it sees.
+
+Up to 1.0.7 the hub read stage N from row N, the next stage's row: a stage finished showed
+nothing on the map while the stage after it showed its collectibles. The owner's 1.0.7 log and photos
+settled it (stage 3: the game's map GUI says cloud collected and no Comet Coin, and row 2 holds that,
+E missing as on his top screen; row 3 is empty). 1.0.8 reads row N - 1.
+
+The menu font's M and W have a 1 px right stem next to 2 px stems everywhere else ("COMET" looked
+broken); the companion draws those two letters symmetric, 7 px wide.
 
 Not yet: hiding the main screen's collectible HUD while the companion shows it.
 

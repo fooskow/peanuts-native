@@ -101,14 +101,16 @@ int main(int argc, char** argv) {
         W64(elements + idx * 16, r); W32(elements + idx * 16 + 8, (uint32_t)v.id); W32(elements + idx * 16 + 12, hash);
         RVnum(r, 0);
     }
-    // Stage collections: 64 stages; shards and moon as nested arrays, cloud and comet flat.
+    // Stage collections: 64 rows, stage s in row s - 1 (collectible_Save and the map's GUI index them
+    // by stageNumber - 1); shards and moon as nested arrays, cloud and comet flat; 2 is collected.
     uint64_t sh = Array(64), mo = Array(64), cl = Array(64), co = Array(64);
-    for (int s = 0; s < 64; s++) {
+    for (int r = 0; r < 64; r++) {
+        const int s = r + 1;
         uint64_t a = Array(5), b = Array(3);
-        for (int k = 0; k < 5; k++) RVnum(*(uint64_t*)At(a + 8) + 16 * k, (s % 3 == 0) || k < (s % 5) ? 1.0 : 0.0);
-        for (int k = 0; k < 3; k++) RVnum(*(uint64_t*)At(b + 8) + 16 * k, k < (s % 3) ? 1.0 : 0.0);
-        RVarr(*(uint64_t*)At(sh + 8) + 16 * s, a); RVarr(*(uint64_t*)At(mo + 8) + 16 * s, b);
-        RVnum(*(uint64_t*)At(cl + 8) + 16 * s, s % 2); RVnum(*(uint64_t*)At(co + 8) + 16 * s, (s % 4) != 1);
+        for (int k = 0; k < 5; k++) RVnum(*(uint64_t*)At(a + 8) + 16 * k, (s % 3 == 0) || k < (s % 5) ? 2.0 : 0.0);
+        for (int k = 0; k < 3; k++) RVnum(*(uint64_t*)At(b + 8) + 16 * k, k < (s % 3) ? 2.0 : 0.0);
+        RVarr(*(uint64_t*)At(sh + 8) + 16 * r, a); RVarr(*(uint64_t*)At(mo + 8) + 16 * r, b);
+        RVnum(*(uint64_t*)At(cl + 8) + 16 * r, 2.0 * (s % 2)); RVnum(*(uint64_t*)At(co + 8) + 16 * r, (s % 4) != 1 ? 2.0 : 0.0);
     }
     RVarr(rv[100005], sh); RVarr(rv[100006], mo); RVarr(rv[100007], cl); RVarr(rv[100008], co);
     {
@@ -205,6 +207,13 @@ int main(int argc, char** argv) {
     RVnum(rv[100002], 2);
     page("map_w1", room_of("w1"));
     if (g_pub["ws.page"].find(";2.3.3.0.1;") == std::string::npos) { std::printf("FAIL: stage 2 on the map does not read its own row\n"); fails++; }
+    // stage 3 is row 2: its E set to 1 (not the 2 collectible_Save writes) is not collected, as on the game's map
+    {
+        const uint64_t row2 = *(uint64_t*)At(*(uint64_t*)At(sh + 8) + 16 * 2);
+        RVnum(*(uint64_t*)At(row2 + 8) + 16 * 3, 1.0);
+        page("map_w1_s3", room_of("w1"));
+        if (g_pub["ws.page"].find(";3.17.0.1.1;") == std::string::npos) { std::printf("FAIL: stage 3 does not read row 2 the way the game's map does\n"); fails++; }
+    }
     RVnum(rv[100001], 14);
     page("stage_s14b1", room_of("s14b1"));
     RVnum(rv[100002], 13);

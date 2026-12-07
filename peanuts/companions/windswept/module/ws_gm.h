@@ -32,6 +32,39 @@ struct Font {
     bool ok() const { return page.ok() && !glyphs.empty(); }
 };
 
+// The menu font's M and W are 6 px wide with a 1 px right stem (the left one is 2 px): beside the
+// font's 2 px stems they read as a broken letter on the companion's screen ("COMET" looked glitched
+// to the owner). They are redrawn 7 px wide with two 2 px stems, in the font's own letter colour, in
+// a strip added under the font's page; every other glyph stays the game's.
+inline void SymmetricMW(Font& f) {
+    auto m = f.glyphs.find('M'), w = f.glyphs.find('W');
+    if (!f.ok() || m == f.glyphs.end() || w == f.glyphs.end()) return;
+    const Glyph base = m->second;
+    if (base.w != 6 || base.h < 8) return;   // another font: leave it alone
+    uint8_t ink[4] = {255, 255, 255, 255};
+    for (int j = 0, done = 0; j < base.h && !done; j++)
+        for (int i = 0; i < base.w; i++) {
+            const int sx = base.x + i, sy = base.y + j;
+            if (sx < 0 || sy < 0 || sx >= f.page.w || sy >= f.page.h) continue;
+            const uint8_t* p = &f.page.px[(size_t(sy) * f.page.w + sx) * 4];
+            if (p[3] >= 128 && p[0] + p[1] + p[2] > 3 * 96) { std::memcpy(ink, p, 4); done = 1; break; }
+        }
+    static const char* const kM[7] = {"##...##", "###.###", "#######", "##.#.##", "##...##", "##...##", "##...##"};
+    static const char* const kW[7] = {"##...##", "##...##", "##...##", "##.#.##", "#######", "###.###", "##...##"};
+    const int top = f.page.h, gh = base.h;
+    if (f.page.w < 14) return;
+    f.page.px.resize(size_t(f.page.w) * (top + gh) * 4, 0);
+    f.page.h = top + gh;
+    auto put = [&](const char* const* rows, int x0, Glyph& g) {
+        for (int j = 0; j < 7; j++)
+            for (int i = 0; i < 7; i++)
+                if (rows[j][i] == '#') std::memcpy(&f.page.px[(size_t(top + 1 + j) * f.page.w + x0 + i) * 4], ink, 4);
+        g.x = x0; g.y = top; g.w = 7; g.h = gh; g.shift = base.shift + 1;
+    };
+    put(kM, 0, m->second);
+    put(kW, 7, w->second);
+}
+
 // Per stage: what its rooms (sN, sNbK, sNx) place.
 struct StageTotals {
     int shards = 0, moon = 0, cloud = 0, comet = 0, record = 0;

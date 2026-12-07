@@ -264,8 +264,9 @@ public:
         for (int i = 0; i < len; i++) out.push_back(items + uint64_t(i) * 16);
         return out;
     }
-    // One stage's flags in a per-stage array: a nested array gives a bit per element (truthy =
-    // collected), a number gives one bit. Returns the element count (0: no such stage).
+    // One row's flags in a per-stage array: a nested array gives a bit per element, a number gives
+    // one bit. Collected is 2, the value collectible_Save writes and the only one the map's GUI counts
+    // (it compares with 2). Returns the element count (0: no such row).
     int StageBits(Var v, int stage, uint32_t& bits) {
         bits = 0;
         auto rows = Items(GlobalVar(v));
@@ -273,12 +274,12 @@ public:
         auto inner = Items(rows[stage], 32);
         if (!inner.empty()) {
             for (size_t k = 0; k < inner.size() && k < 32; k++) {
-                RV e; if (Value(inner[k], e) && !std::isnan(e.num) && e.num > 0.5) bits |= 1u << k;
+                RV e; if (Value(inner[k], e) && !std::isnan(e.num) && e.num > 1.5) bits |= 1u << k;
             }
             return (int)inner.size();
         }
         RV e; if (!Value(rows[stage], e)) return 0;
-        if (!std::isnan(e.num) && e.num > 0.5) bits = 1;
+        if (!std::isnan(e.num) && e.num > 1.5) bits = 1;
         return 1;
     }
     // A short description of a global's shape for the log (first sample, and on change).
