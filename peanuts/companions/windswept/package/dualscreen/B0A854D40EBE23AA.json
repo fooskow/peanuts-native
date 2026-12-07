@@ -1,0 +1,124 @@
+{
+ "_comment": "Windswept 1.0.2 (main B0A854D40EBE23AA): the main screen's stage bar (gml_Object_oGUI_Overworld_Draw_64) without the collectibles the hub shows: cloud, letters, Comet Coin and Moon Coins. Each patch turns one bl into a nop: a draw_sprite (native 0x102bd10) or a move of the bar's pen xx (so the Sun Coin closes up after the stage wheel). The stage name, the stage wheel, the Sun Coin, the moth menu and the pick-up animation stay.",
+ "patches": [
+  {
+   "at": "main+0xB7EF50",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: cloud coin icon off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7EFB4",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: cloud coin stencil off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7F160",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: cloud coin pick-up blink off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7F39C",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: xx -= 2 before the letters off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7F634",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: letter icon off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7F694",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: letter stencil off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7F8A8",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: letter pick-up blink off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7F8F8",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: xx += a letter's width off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7F9A4",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: xx += 2 after the letters off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7FAD8",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: Comet Coin icon off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7FB58",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: Comet Coin stencil off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7FCF4",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: Comet Coin pick-up blink off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB7FD40",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: xx += 12 after the Comet Coin off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB80034",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: Moon Coin icon off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB80094",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: Moon Coin stencil off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB802A8",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: Moon Coin pick-up blink off the main screen (the hub shows it); bl to nop"
+  },
+  {
+   "at": "main+0xB802F8",
+   "write": [
+    "D503201F"
+   ],
+   "why": "gml_Object_oGUI_Overworld_Draw_64: xx += 12 after a Moon Coin off the main screen (the hub shows it); bl to nop"
+  }
+ ]
+}

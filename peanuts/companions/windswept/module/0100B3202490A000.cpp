@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -96,6 +97,7 @@ struct Instance {
     int traces = 0;
     uint64_t reads = 0;
     int mismatch_logs = 0;
+    int hud_patched = -1, hud_checks = 0;   // the main screen bar's nops seen (kHudSites)
     int obj[7] = {-1, -1, -1, -1, -1, -1, -1};
     std::string last_gui_log;
     // This visit of a stage: what was picked up and is not in the game's arrays yet (the game
@@ -551,6 +553,24 @@ void ScanRoom(Instance* in, int room, int stage, int bonus) {
     in->alive.swap(now);
 }
 
+// The main screen's stage bar without what the hub shows: the package's per-build data file
+// (B0A854D40EBE23AA.json) has the runtime turn these bl into nops in gml_Object_oGUI_Overworld_Draw_64.
+// The runtime logs its patches to logcat only, so the module reads the sites back and says in the
+// app's log how many hold a nop.
+constexpr uint32_t kHudSites[] = {0xB7EF50, 0xB7EFB4, 0xB7F160, 0xB7F39C, 0xB7F634, 0xB7F694, 0xB7F8A8, 0xB7F8F8, 0xB7F9A4,
+                                  0xB7FAD8, 0xB7FB58, 0xB7FCF4, 0xB7FD40, 0xB80034, 0xB80094, 0xB802A8, 0xB802F8};
+constexpr uint32_t kNop = 0xD503201F;
+int HudPatched(const EdenDsmodHostApi* host, std::string& left) {
+    int n = 0;
+    for (uint32_t at : kHudSites) {
+        uint32_t w = 0;
+        if (!host->read_memory(host->userdata, host->main_base + at, &w, 4)) { left += " ?"; continue; }
+        if (w == kNop) n++;
+        else { char b[32]; std::snprintf(b, sizeof b, " +%#x=%08x", at, w); left += b; }
+    }
+    return n;
+}
+
 StageLive ReadStage(ws::Live& L, int row) {
     StageLive l; uint32_t b;
     if (L.StageBits(ws::Live::kArrShards, row, b)) l.shards = b & 31;
@@ -630,6 +650,16 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
             s.stage = WorldOf(sel) == s.world ? sel : 0;
         }
         in->mode = s.mode;
+        if (in->hud_patched < (int)std::size(kHudSites) && in->hud_checks < 24 && in->reads % 25 == 1) {   // every 5 s for 2 minutes, until all are in
+            in->hud_checks++;
+            std::string left;
+            const int n = HudPatched(host, left);
+            if (n != in->hud_patched) {
+                in->hud_patched = n;
+                Log(*host, EDEN_DSMOD_LOG_INFO, "main screen's stage bar: %d of %zu collectible draws off%s%s", n, std::size(kHudSites),
+                    left.empty() ? "" : "; still the game's:", left.c_str());
+            }
+        }
         int bonus = 0;
         if (room_stage > 0) { const size_t bpos = rn.find('b'); if (bpos != std::string::npos) bonus = std::atoi(rn.c_str() + bpos + 1); }
         if (s.mode == 1 && s.ready) ScanRoom(in, room, room_stage, bonus);

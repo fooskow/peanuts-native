@@ -126,6 +126,11 @@ int main(int argc, char** argv) {
     // Instances: an id map of 64 buckets; each instance has its variable map, object index and flags.
     const uint64_t buckets = Alloc(16 * 64);
     W64(kBase + 0x216BA58, buckets); W32(kBase + 0x216BA58 + 8, 63);
+    // the runtime has written the package's HUD patches: all but the last site hold a nop
+    for (uint32_t at : {0xB7EF50u, 0xB7EFB4u, 0xB7F160u, 0xB7F39Cu, 0xB7F634u, 0xB7F694u, 0xB7F8A8u, 0xB7F8F8u, 0xB7F9A4u,
+                        0xB7FAD8u, 0xB7FB58u, 0xB7FCF4u, 0xB7FD40u, 0xB80034u, 0xB80094u, 0xB802A8u})
+        W32(kBase + at, 0xD503201Fu);
+    W32(kBase + 0xB802F8, 0x97D9BB3Bu);
     auto make = [&](int id, int object, std::vector<std::pair<int, double>> vars) {
         const uint64_t inst = Alloc(0x100), imap = Alloc(0x20), iel = Alloc(16 * 16), node = Alloc(0x20);
         W64(inst + 0x48, imap); W32(imap, 16); W32(imap + 8, 15); W64(imap + 0x10, iel);

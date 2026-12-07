@@ -68,6 +68,23 @@ E missing as on his top screen; row 3 is empty). 1.0.8 reads row N - 1.
 The menu font's M and W have a 1 px right stem next to 2 px stems everywhere else ("COMET" looked
 broken); the companion draws those two letters symmetric, 7 px wide.
 
-Not yet: hiding the main screen's collectible HUD while the companion shows it.
+## The main screen's stage bar
+
+The bar at the top left of the main screen (stage name, then the stage wheel, Cloud Coin, letters or
+Comet Coin, Moon Coins, Sun Coin) is `gml_Object_oGUI_Overworld_Draw_64`, on the world map and in a
+stage alike. While the companion is loaded, the hub's collectibles leave it: the per-build data file
+`package/dualscreen/B0A854D40EBE23AA.json` has the runtime turn 17 `bl` into `nop`, each named in
+its `why`:
+
+- the `draw_sprite` (native main+0x102bd10) of the Cloud Coin, the letters, the Comet Coin and the
+  Moon Coins, each as icon, stencil (not collected) and pick-up blink;
+- the moves of the bar's pen `xx` after them (`-= 2`, `+= ` a letter, `+= 2`, `+= 12`, `+= 12`), so
+  the Sun Coin closes up after the stage wheel instead of leaving a gap.
+
+The stage name, the stage wheel, the Sun Coin, the moth menu, the description box and the pick-up
+flight (`oGUI_Collectibles_Animation`) stay. `bl` to `nop` may be written under a running thread, so
+the game's threads are not stopped. The runtime logs its patches to logcat only; the module reads the
+17 sites back and writes "main screen's stage bar: N of 17 collectible draws off" in the app's log.
+Without the companion, the game is as it ships.
 
 Companion code: GPL-3.0-or-later.
