@@ -48,6 +48,7 @@ public:
         kArrShards, kArrMoon, kArrCloud, kArrComet, kSunCoin, kCoins, kIsOverworld, kInBonus,
         kPlayer, kIsDuck, kIsTurtle, kArrCharacters,
         kCoinNumber, kIsCompanion, kHasControl, kCollected,
+        kCStage, kCShards, kCMoon, kCCloud, kCComet, kCSun,
         kVarCount
     };
 
@@ -71,6 +72,9 @@ public:
             {0x1954BC0, "isTurtle"},          {0x194D890, "array_Characters"},
             {0x194F230, "coinNumber"},        {0x1954650, "isCompanion"},
             {0x1952BF0, "hasControl"},        {0x194F3D0, "collected"},
+            {0x1950050, "cStage"},            {0x1950030, "cShards"},
+            {0x194F0D0, "cMoon"},             {0x194EB60, "cCloud"},
+            {0x194EB70, "cComet"},            {0x1950060, "cSun"},
         };
         bool all = true;
         for (int i = 0; i < kVarCount; i++) {
