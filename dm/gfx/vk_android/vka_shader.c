@@ -502,8 +502,10 @@ static void quad_shfl(uint64_t key, int stage, uint32_t **w, size_t *nb) {
     free(*w); *w = o; *nb = on * 4;
 }
 // PEANUTS end
-// The library's words for a module, made ready for this device: subgroups of one lane where the stage has none (single_lane), a geometry shader's empty runs filled (gs_fill)
-static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_t *nb) {
+static int unorm_tie_rtne(uint32_t *w, size_t nw, uint32_t raw_locs);   // (below)
+// The library's words for a module, made ready for this device: subgroups of one lane where the stage has none (single_lane), a geometry shader's empty runs filled (gs_fill).
+// raw_locs, the pixel outputs the caller retypes next for integer targets (vka_spv_fout_retype: their bits written as they are), which the UNORM rounding leaves alone
+static void prep_words_raw(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_t *nb, uint32_t raw_locs) {
     if (e->stage == DMSH_VK_STAGE_FS) {   // PEANUTS(upstream-candidate): apply depth precision to existing packs and every derived pixel module.
         size_t count = 0;
         uint32_t *precise = vka_spv_precise_depth(*w, *nb / sizeof **w, &count);
@@ -513,7 +515,9 @@ static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_
     if (e->flags & DMSH_VK_F_SUBGROUP) quad_shfl(key, e->stage, w, nb);   // PEANUTS: quad shuffles keep their helper lanes
     gs_fill(key, e->stage, w, nb);
     vka_tf_prep(key, w, nb);   // PEANUTS: a transform feedback capture variant's words get their capture (vka_tf.c; a key of no variant, every library key among them: untouched)
+    if (e->stage == DMSH_VK_STAGE_FS) unorm_tie_rtne(*w, *nb / 4, raw_locs);   // every pixel module, the derived ones too (instanced, integer texture views, retyped outputs)
 }
+static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_t *nb) { prep_words_raw(e, key, w, nb, 0); }
 // PEANUTS begin: tables of texture handles read through the texture pool (vka_spv_table_pool has the why: the translator's 32-element arrays over Hogwarts Legacy's
 // 512-entry reflection capture table). An entry's records of kind TEX_UBO with a count (a combined image sampler array whose element k is the handle at byte off + 8 k of
 // uniform slot reg, all elements with one sampler: skind SAMP, SAMP_TEX or SAMP_ID) are planned once: every module of the entry is rewritten on trial, and when all take it
@@ -751,24 +755,31 @@ static int terrain_normal_centroid(uint32_t **words, size_t *bytes) {
 // the albedo target's alpha: flags 66, bit 0 clear) then gets n + 1 on the phone when n is even (67: bit 0 set, which tells its lighting pass to skip the sky's fill light, so everything
 // out of the sun was black). In a pixel shader, a float constant of exactly (n + 0.5) / 255 with n even that is used only by stores into outputs becomes n / 255, which both roundings give
 // as n; with n odd both already give n + 1. On a float target the value moves by 0.5 / 255. Only for a game whose profile has unorm_tie_rtne on (Sonic Frontiers); DM_VK_UNORM_TIE=0 / 1
-// overrides the profile either way
+// overrides the profile either way. Run by prep_words, so every module of a pixel shader gets it; an output whose Location is in raw_locs is left alone (the caller makes it an
+// integer output whose bits reach an integer target unchanged, so no UNORM conversion happens there)
 #ifndef DM_GAME_UNORM_TIE_RTNE   // a hand-written test profile
 #define DM_GAME_UNORM_TIE_RTNE 0
 #endif
-static int unorm_tie_rtne(uint32_t *w, size_t nw) {
-    enum { OpEntryPoint = 15, OpTypeFloat = 22, OpConstant = 43, OpStore = 62, OpVariable = 59, OpAccessChain = 65, OpInBoundsAccessChain = 66, Fragment = 4, Output = 3 };
+static int unorm_tie_rtne(uint32_t *w, size_t nw, uint32_t raw_locs) {
+    enum { OpEntryPoint = 15, OpTypeFloat = 22, OpConstant = 43, OpStore = 62, OpVariable = 59, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, Location = 30, Fragment = 4, Output = 3 };
     if (nw < 5 || !VKA_ENV("DM_VK_UNORM_TIE", (int)DM_GAME_UNORM_TIE_RTNE)) return 0;
     uint32_t bound = w[3]; if (!bound || bound > (1u << 22)) return 0;
     uint8_t *k = calloc(bound, 1); uint32_t *refs = calloc(bound, sizeof *refs), *outst = calloc(bound, sizeof *outst), *at = calloc(bound, sizeof *at);   // k: 1 float32 type, 2 output variable / pointer, 4 float constant
     int frag = 0, n = 0;
     if (!k || !refs || !outst || !at) goto done;
+    if (raw_locs) for (size_t i = 5; i < nw;) {   // outputs at raw_locs: marked 8, never taken as outputs below (decorations come before the variables)
+        unsigned len = w[i] >> 16, op = w[i] & 0xffff;
+        if (!len || len > nw - i) goto done;
+        if (op == OpDecorate && len >= 4 && w[i + 2] == Location && w[i + 1] < bound && w[i + 3] < 32 && (raw_locs >> w[i + 3] & 1)) k[w[i + 1]] |= 8;
+        i += len;
+    }
     for (size_t i = 5; i < nw;) {
         unsigned len = w[i] >> 16, op = w[i] & 0xffff;
         if (!len || len > nw - i) goto done;
         if (op == OpEntryPoint && len >= 3 && w[i + 1] == Fragment) frag = 1;
         else if (op == OpTypeFloat && len == 3 && w[i + 2] == 32 && w[i + 1] < bound) k[w[i + 1]] |= 1;
         else if (op == OpConstant && len == 4 && w[i + 1] < bound && w[i + 2] < bound && (k[w[i + 1]] & 1)) { k[w[i + 2]] |= 4; at[w[i + 2]] = (uint32_t)(i + 3); }
-        else if (op == OpVariable && len >= 4 && w[i + 3] == Output && w[i + 2] < bound) k[w[i + 2]] |= 2;
+        else if (op == OpVariable && len >= 4 && w[i + 3] == Output && w[i + 2] < bound && !(k[w[i + 2]] & 8)) k[w[i + 2]] |= 2;
         else if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && w[i + 2] < bound && w[i + 3] < bound && (k[w[i + 3]] & 2)) k[w[i + 2]] |= 2;
         else if (op == OpStore && len >= 3 && w[i + 1] < bound && w[i + 2] < bound && (k[w[i + 1]] & 2)) outst[w[i + 2]]++;
         if (op != OpConstant && op != OpTypeFloat && op != OpEntryPoint) for (unsigned j = 1; j < len; j++) if (w[i + j] < bound && (k[w[i + j]] & 4)) refs[w[i + j]]++;   // every use (a literal equal to the id counts too: it only makes the check stricter)
@@ -794,8 +805,7 @@ static VkShaderModule spv_module(const vka_shlib *L, const dmsh_vk_entry *e, con
         free(w); *why = "terrain normal centroid variant could not be made"; return VK_NULL_HANDLE;
     }
     if (fcomp && vka_spv_fout_comps(w, nb / 4, fcomp)) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
-    prep_words(e, key, &w, &nb);
-    unorm_tie_rtne(w, nb / 4);   // halfway constants of 8-bit UNORM outputs rounded as the Switch does (above)
+    prep_words(e, key, &w, &nb);   // (with the 8-bit UNORM rounding of a pixel shader: unorm_tie_rtne)
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w};
     VkShaderModule mod = VK_NULL_HANDLE; VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod);
     free(w);
@@ -985,7 +995,7 @@ VkShaderModule vka_shader_fout_module(vka_shader *s, uint32_t umask, uint32_t sm
     VkShaderModule mod = VK_NULL_HANDLE; char err[256] = ""; int own = 0;
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
     size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
-    if (w) prep_words(s->e, s->key, &w, &nb);
+    if (w) prep_words_raw(s->e, s->key, &w, &nb, umask | smask);   // those outputs keep their bits (unorm_tie_rtne leaves them)
     size_t on = 0; uint32_t *o = w ? vka_spv_fout_retype(w, nb / 4, umask, smask, &on, err, sizeof err) : NULL;
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } else own = 1; }
@@ -1071,7 +1081,7 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, k.variant);
     size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
     if (!m) snprintf(err, sizeof err, "no module of variant %d", k.variant);
-    if (w) prep_words(s->e, s->key, &w, &nb);
+    if (w) prep_words_raw(s->e, s->key, &w, &nb, k.fout_u | k.fout_s);   // outputs retyped below keep their bits (unorm_tie_rtne leaves them)
     size_t on = 0; uint32_t *o;
     if (w && (k.vin_u | k.vin_s)) { o = vka_spv_vin_retype(w, nb / 4, k.vin_u, k.vin_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
     if (w && (k.fout_u | k.fout_s)) { o = vka_spv_fout_retype(w, nb / 4, k.fout_u, k.fout_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
