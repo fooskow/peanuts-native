@@ -54,7 +54,8 @@ jobs:
           "$SDKM" "ndk;$NDK_VERSION" > /dev/null
           CC="$SDK/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-linux-android26 -static"
           # t_heap_size's -fsanitize=undefined: the trap form, which needs no sanitizer runtime in a static Android binary
-          make -C dm/host/tests GAME=010073401175E000 CLANG="$CC" build/t_fpslock
+          # t_fpslock links four plat.h services the Android host defines in plat_android.c with the whole host: t_plat_stub.c has them alone
+          make -C dm/host/tests GAME=010073401175E000 CLANG="$CC $GITHUB_WORKSPACE/dm/host/tests/t_plat_stub.c" build/t_fpslock
           make -C dm/host/tests GAME=010073401175E000 CLANG="$CC -fsanitize-trap=undefined" build/t_heap_size
           qemu-aarch64-static dm/host/tests/build/t_fpslock
           qemu-aarch64-static dm/host/tests/build/t_heap_size
