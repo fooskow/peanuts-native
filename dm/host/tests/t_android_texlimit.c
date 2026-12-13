@@ -167,7 +167,7 @@ int main(void) {
     // the ease condition is the reserve in force plus 256 MiB: with a pinned reserve, that one (800 + 256 = 1,056 MiB here), not the 32nd's 768
     st.pressed = 1; CHECK(vktl_psi_update(&st, &pin, 2.0, 11 * GIB, 1000 * MIB) == 1 && vktl_psi_update(&st, &pin, 2.0, 11 * GIB, 1056 * MIB) == 0, "a pinned reserve is the ease mark's reserve");
     st.pressed = 0;
-    vktl_cfg flap = vktl_cfg_default(); flap.hold = 2.0;   // DM_VK_IMG_PSI_HOLD=2 with the default ease: press and ease on every reading
+    vktl_cfg flap = vktl_cfg_default(); flap.hold = 2.0;   // DM_VK_IMG_PSI=1,hold=2 with the default ease: press and ease on every reading
     vktl_cfg ok = vktl_cfg_default(); ok.ease = 2.0; CHECK(vktl_cfg_check(ok).ease == 2.0, "an ease mark under the hold mark is kept");
     vktl_cfg safe = vktl_cfg_check(flap);
     CHECK(safe.hold == VKTL_PSI_HOLD && safe.ease == VKTL_PSI_EASE, "a hold mark at or under the ease mark falls back to the defaults (%.1f, %.1f)", safe.hold, safe.ease);
@@ -320,6 +320,16 @@ int main(void) {
             "a prune is due over the limit, or while a spread one is above its target"); }
       CHECK(!vktl_budget_spent(0, 8, ~0ull) && !vktl_budget_spent(5, 0, 9) && !vktl_budget_spent(5, 7, 9) && vktl_budget_spent(5, 8, 5) && !vktl_budget_spent(5, 8, 4),
             "the budget: none at 0, the first eviction always, the clock every 8"); }
+    // PEANUTS: dead GPU-written images (vktl_dead_kind, issue #1499): only GPU-written ones, only after VKTL_GPU_FRAMES unused frames, never busy or in flight; superseded first
+    { uint64_t f = 1000, old = f - VKTL_GPU_FRAMES, recent = f - VKTL_GPU_FRAMES + 1;
+      CHECK(vktl_dead_kind(f, old, 1, 0, 0, 1, 0) == 2, "a GPU-written image a newer image over its storage outlived: superseded");
+      CHECK(vktl_dead_kind(f, old, 1, 0, 0, 0, 1) == 1, "one whose texture object no longer holds it: orphaned");
+      CHECK(vktl_dead_kind(f, old, 1, 0, 0, 1, 1) == 2, "both: superseded");
+      CHECK(!vktl_dead_kind(f, old, 1, 0, 0, 0, 0), "neither: live, whatever its age");
+      CHECK(!vktl_dead_kind(f, recent, 1, 0, 0, 1, 1), "used within VKTL_GPU_FRAMES: live");
+      CHECK(!vktl_dead_kind(f, old, 0, 0, 0, 1, 1), "an image that can be uploaded again is the limit's business, not this rule's");
+      CHECK(!vktl_dead_kind(f, old, 1, 1, 0, 1, 1) && !vktl_dead_kind(f, old, 1, 0, 1, 1, 1), "held / busy or still in flight: live");
+      CHECK(!vktl_dead_kind(f, 0, 1, 0, 0, 1, 1) && !vktl_dead_kind(5, 9, 1, 0, 0, 1, 1), "never used, or a frame counter behind it: live"); }
     if (!fails) printf("t_android_texlimit: ok\n");
     return fails != 0;
 }

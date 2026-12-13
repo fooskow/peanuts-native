@@ -18,7 +18,7 @@
 // - Safety valves, each counted (the stats line): a present, a queue finalization, a CPU wait (SyncWait, Finish, a pool's release) for a fence a park holds once the
 //   worker has nothing else to replay (the producer is not coming while that thread waits), a parked queue's
 //   backlog past QS_BACKLOG_MAX, and QS_DEFER_MAX unsignalled submissions (their completion effects wait for a covering signal) release every parked queue in
-//   fence order with their waits passed, as the replay ran before. A park longer than the park time (DM_VK_EVENT_PARK_MS, default 200) is released too, with a [RED] line:
+//   fence order with their waits passed, as the replay ran before. A park longer than the park time (200 ms) is released too, with a [RED] line:
 //   its producer did not come.
 // - Waits for the CPU (gates): a wait whose event is set by the CPU (nvnEventSignal, or a store through mapped memory) has no producer in the replay. Parking it held the
 //   replay of the waiting queue, and of every queue waiting on it, until the CPU's signal: Ocarina of Time begins each frame's main submission (queue 1) with a wait on an

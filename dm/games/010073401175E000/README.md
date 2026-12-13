@@ -46,7 +46,7 @@ The shaders are in two shader code archives, both in `pakchunk0`, stored without
 
 Every shader in them is an LZ4 block, which `uepak.py` decodes itself (`lz4_shaders`): no Oodle, so the phone needs no run of the game's own decoder. All 51,447 decode to LSLG records. The split keeps 50,618 after removing duplicates: 42,574 pixel, 7,350 vertex, 635 compute, 59 geometry.
 
-`pakchunk1` holds cooked packages only. Its material shaders are the shared ones in the archives: a scan of all 73,694 files (13.5 GB decoded) finds the LSLG magic 8 times, each a chance match in texture or mesh data. `uepak.v9_shared` therefore does not scan it file by file ([A version 9 pak beside the shader code archives](../../../docs/reference/shaders.md#a-version-9-pak-beside-the-shader-code-archives)); before, a full split read all 73,694 of its files.
+`pakchunk1` holds cooked packages only. Its material shaders are the shared ones in the archives: a scan of all 73,694 files (13.5 GB decoded) finds the LSLG magic 8 times, each a chance match in texture or mesh data. `uepak.v9_shared` therefore does not scan it file by file ([A version 9 pak beside the shader code archives](../../../peanuts-docs/reference/shaders.md#a-version-9-pak-beside-the-shader-code-archives)); before, a full split read all 73,694 of its files.
 
 ## Frame rate
 
@@ -62,7 +62,7 @@ Played docked first, the game ran at about 60 °C on the AYN Thor Max, warm enou
 
 ## Found on this game
 
-- [A version 9 pak beside the shader code archives](../../../docs/reference/shaders.md#a-version-9-pak-beside-the-shader-code-archives)
+- [A version 9 pak beside the shader code archives](../../../peanuts-docs/reference/shaders.md#a-version-9-pak-beside-the-shader-code-archives)
 
 ## Open
 

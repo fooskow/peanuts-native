@@ -3,7 +3,9 @@
 #include <stddef.h>
 #include <stdint.h>
 // The vertex module w (nw words) with the vec4 float Input variables at the locations of umask retyped as uvec4 and those of smask as ivec4, every load of them bit-cast back
-// to float: the shader then sees the integer register bits Maxwell's fetch gives an integer format. A malloc'd copy (*out_nw words), or NULL with the reason in err
+// to float: the shader then sees the integer register bits Maxwell's fetch gives an integer format. A malloc'd copy (*out_nw words), or NULL with the reason in err.
+// PEANUTS: bit VKA_VIN_CVT + n of either mask: location n (also in the low bits) is converted to float instead (an integer read as float, fetched as integers)
+#define VKA_VIN_CVT 16
 uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint32_t smask, size_t *out_nw, char *err, size_t errn);
 // Subgroup operations and built-ins rewritten as subgroups of one invocation, for a stage the device runs none in (vka_spvpatch.c). A malloc'd copy (*out_nw words,
 // *changed = 1), NULL with err empty when the module has none, NULL with the reason in err when it cannot be rewritten
@@ -67,4 +69,20 @@ uint32_t *vka_spv_precise_depth(const uint32_t *words, size_t count, size_t *out
 // every source lane in its quad) made quad swaps and broadcasts, which keep helper invocations (vka_spvpatch.c vka_spv_quad_shfl). A malloc'd copy (*out_nw words; *sites
 // the calls replaced); NULL with err empty when there is none, NULL with the reason in err when it cannot be rewritten
 uint32_t *vka_spv_quad_shfl(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn);
+// Compute shaders with NOSLOT 32-element storage image arrays (cp_i*_cb0_40000000_) whose index loads a handle from a constant byte offset of a UBO_PTR buffer:
+// each distinct (array binding, UBO slot, byte offset) becomes a scalar storage image variable at a dedicated Set 0 binding (vka_spvpatch.c vka_spv_cs_img_ubo).
+typedef struct {
+    uint32_t binding;     // Set 0 binding of the scalar storage image variable
+    uint32_t orig_bind;   // Set 0 binding of the replaced NOSLOT storage image array
+    int16_t ubo_reg;      // UBO slot (from UBO_PTR binding's reg)
+    uint16_t ubo_off;     // byte offset into that UBO
+    uint8_t writes;       // 1 when the loaded image is passed to OpImageWrite or OpImageTexelPointer
+} vka_csimg_site;
+uint32_t *vka_spv_cs_img_ubo(const uint32_t *w, size_t nw,
+                             const uint32_t *ubo_ptr_binds, const int16_t *ubo_ptr_regs, int n_uboptr,
+                             uint32_t c0_binding,
+                             const uint32_t *noslot_binds, int n_noslot,
+                             uint64_t used_bind_mask,
+                             vka_csimg_site *sites, int max_sites, int *nsites,
+                             size_t *out_nw, char *err, size_t errn);
 // PEANUTS end

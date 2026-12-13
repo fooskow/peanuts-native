@@ -58,3 +58,6 @@ fpslocker	8c08b9719e085f91847b5e0f935d9488	vsync_u32	0x65abca0/0x30/0x68	1	0
 fpslocker	8c08b9719e085f91847b5e0f935d9488	vsync_u32	@0x62035a0	1	0
 fpslocker	8c08b9719e085f91847b5e0f935d9488	inverse_f32	0x6157f28/0xb8/0x0/0x20	1	30:0.14
 fpslocker_plan	8c08b9719e085f91847b5e0f935d9488	r0x32f92d4	33008052	f303002a
+
+# PEANUTS: Turnip cache coherency on water/effect shaders sampling scene depth (D24S8) writes NaN into R11G11B10F, which Bloom Prefilter turns into white orbs (README.md, Rendering; docs/reference/rendering.md).
+option	DM_VK_TU_FLUSHALL	Bloom and water flash fix	Flushes the GPU's caches after every draw, preventing white bloom orbs and NaN flashes on water and effects. Turnip only. Restart the game to apply.	restart

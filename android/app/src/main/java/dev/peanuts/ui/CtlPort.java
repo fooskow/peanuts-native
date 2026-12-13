@@ -173,7 +173,7 @@ public final class CtlPort {
      * The sheet's Import pack… with a path instead of the picker (the control interface's import_pack): {code, sentence} when it cannot start, else null, and
      * answer gets {null, what "Pack imported" says} or {"refused", the sentence} once the import ended (both dialogs show, as from the sheet; PackImportUi.start
      * checks once more on the main thread, and a refusal there comes with its code). It never
-     * replaces a pack (peanuts/docs/CONTROL.md, "Not offered"): a game whose pack folder holds one already is refused with pack_there
+     * replaces a pack (peanuts-docs/development/CONTROL.md, "Not offered"): a game whose pack folder holds one already is refused with pack_there
      */
     public static String[] importPack(Activity a, String titleId, String path, java.util.function.Consumer<String[]> answer) {
         Library lib = Library.of(a);
@@ -217,7 +217,8 @@ public final class CtlPort {
             Row r = new Row();
             r.titleId = e.titleId; r.name = e.name; r.game = e.gameDir; r.pack = e.packDir.isEmpty() ? null : e.packDir; r.listed = true;
             r.state = !Upstream.hasProfile(e.titleId) ? "not_in_app" : e.ready ? "ready" : "build";
-            for (LibraryScanner.Title t : titles) if (t.launch != null && new File(e.gameDir).equals(t.launch)) { taken.add(t); if (!t.name.isEmpty()) r.name = t.name; break; }
+            // the scanned title of this file, not another game's of a collection's .nup (as Library.rows)
+            for (LibraryScanner.Title t : titles) if (t.launch != null && new File(e.gameDir).equals(t.launch) && !Upstream.otherProgram(e.titleId, t.titleId, e.gameDir)) { taken.add(t); if (!t.name.isEmpty()) r.name = t.name; break; }
             File pack = r.pack == null ? null : new File(r.pack).getParentFile();
             r.companionRoot = pack == null ? null : new File(pack, "peanuts");
             out.add(r);

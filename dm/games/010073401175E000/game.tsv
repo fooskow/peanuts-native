@@ -29,9 +29,14 @@ zip_store	.mp4:.pak:.png:.psd:.metallib
 # ---- Graphics ----
 # 60 fps (30 on the Switch): the game's config caps Unreal at 30. The host writes 60 into t.MaxFPS, 1 into rhi.SyncInterval and the frame time into r.DynamicRes.FrameTimeBudget
 # (hle_fpslock.c; the rewriter finds the three variables by name, dm/tools/ue_cvar.py: main+0x7b0dea0, +0x79c5030, +0x7ae3330 in this build), so the game asks for present interval 1
-# itself and its dynamic resolution sizes the picture for a 60 fps frame (the budget: docs/reference/frame-rate.md, Unreal's dynamic resolution). Unreal steps the game by the time that
+# itself and its dynamic resolution sizes the picture for a 60 fps frame (the budget: peanuts-docs/reference/frame-rate.md, Unreal's dynamic resolution). Unreal steps the game by the time that
 # really passed. The launcher's frame rate cap (30) keeps the Switch's rate
 fps_target	60
+
+# ---- Screen mode ----
+# Handheld by default on the launcher's Console mode row (docked stays a choice): docked, Unreal's dynamic resolution filled 1080p frames and the Thor reached about 60 °C (README.md, Power).
+# Was ScreenMode.java's PREFER_HANDHELD and NOTES before the launcher took these from the profile
+screen_mode	always	Docked is up to 1080p: sharper, but the phone runs hotter.
 
 # ---- Power ----
 # The GPU clock. The Vulkan replay holds a floor under the GPU clock on Turnip through the kernel driver (dm/gfx/vk_android/vka_dev.c, the KGSL floor), at its default the

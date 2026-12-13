@@ -372,7 +372,7 @@ class NspDirectWiring(unittest.TestCase):
 
     def test_the_choice(self):
         svc = self.read(BUILD / 'BuildService.java')
-        self.assertIn('boolean ok = r.take.asAll(Importer.parts(inputs, r.titleId));', svc)
+        self.assertIn('boolean ok = r.take.asAll(Importer.parts(inputs, importId(r)));', svc)
         self.assertIn('NspDirect.canDirect(inputs) && directTakes(r, inputs)) {', svc, 'a fresh build goes direct only for a choice direct gives')
         self.assertIn('boolean takeOk = directTakes(r, desired);', svc)
         self.assertIn('if (takeOk && NspDirect.upToDate(r.base, desired)) {', svc, 'a direct game rebuilt with another choice becomes a .nup')
@@ -380,7 +380,7 @@ class NspDirectWiring(unittest.TestCase):
         self.assertIn('public boolean asAll(Collection<Reimport.Part> files) { return all() || !files.isEmpty() && holds(files, files); }',
                       self.read(BUILD / 'FileChoice.java'))
         g = self.read(MAIN / 'dev/peanuts/ui/GameSheet.java')
-        self.assertIn('|| !title.base.needsImport() || !directChoiceOk()) return false;', g, "the page says direct only when the build goes direct")
+        self.assertIn('|| !title.base.needsImport() || !directChoiceOk() || nupForPrograms() != null) return false;', g, "the page says direct only when the build goes direct")
         self.assertIn('getBoolean("direct_nsp", false)', self.read(MAIN / 'dev/peanuts/PeanutsPrefs.java'), 'off unless the player turns it on')
 
     def test_mods_home(self):

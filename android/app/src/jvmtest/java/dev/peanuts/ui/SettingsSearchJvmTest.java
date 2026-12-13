@@ -53,7 +53,8 @@ public final class SettingsSearchJvmTest {
         eq("[Miis, amiibo, amiibo pictures, Firmware]", find("mii"));   // the firmware brings the Mii parts; amiibo has the letters too
         eq("[Upscaler]", find("sgsr"));   // its default
         eq("[]", find("nothing like this"));
-        eq("[Rumble]", find("RUMBLE controller"));
+        eq("[Controllers]", find("RUMBLE controller"));   // rumble lives on the Controllers page
+        eq("[Controllers]", find("button mapping"));
 
         System.out.println("ok " + n);
     }

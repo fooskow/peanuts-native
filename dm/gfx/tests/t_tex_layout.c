@@ -30,6 +30,8 @@ static const shape_t driver[] = {
     {"sparse DXT1 384x384, narrower than a tile",   1, 0x45, 0x20, 384, 384, 1, 1, 0, 0,     0x20000, 0x20000, 0, 0x10000, 4, 0},
     {"sparse DXT5 384x384, a tile wide",            1, 0x48, 0x20, 384, 384, 1, 1, 0, 0,     0x40000, 0x40000, 0, 0x10000, 3, 0},
     {"sparse BGRA8 1350x270",                       1, 0x9c, 0x20, 1350, 270, 1, 1, 0, 0,    0x210000, 0x210000, 0, 0x10000, 4, 0},
+    {"sparse ASTC 6x5 256x1024, packaged 04 00",    1, 0x7c, 0x20, 256, 1024, 1, 1, 0, 5,    0x30000, 0x30000, 0, 0x10000, 4, 0},          // packed: 11 GOBs wide (Village in the Shade)
+    {"sparse ASTC 6x5 2048x2048, packaged 03 04",   1, 0x7c, 0x20, 2048, 2048, 1, 1, 0, 0x40004, 0x2a0000, 0x2a0000, 0, 0x10000, 3, 0},   // tiled: 96 GOBs wide
 };
 
 int main(void) {

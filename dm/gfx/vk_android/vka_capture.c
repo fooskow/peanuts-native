@@ -1,5 +1,5 @@
 // DM_NVN_CAPTURE on Android: one frame captured at the replay boundary (nvnQueueSubmitCommands → mtl_exec) into one file, for the replayer on the phone (vka_replay.c,
-// nxhost_replay; android/TESTING.md "Frame capture and replay") to replay against the Vulkan replay without the game. It is dm/gfx/nvn/nvn_capture.inc (the Mac's) with the Vulkan
+// nxhost_replay; peanuts-docs/development/android/TESTING.md "Frame capture and replay") to replay against the Vulkan replay without the game. It is dm/gfx/nvn/nvn_capture.inc (the Mac's) with the Vulkan
 // replay's tables: the pools (vka_mem.c), the texture and sampler registries and the images by serial (vka_tex.c), and the shader library's binding records for the interface hash.
 // The file format is nvn_capture.h's, written uncompressed (no LZFSE here). What a frame holds, and how each later submit adds what changed, is described in nvn_capture.inc.
 // Images whose content only the GPU has (render targets, copy and clear destinations, and images filled once from storage that may have changed since) are read back; images that

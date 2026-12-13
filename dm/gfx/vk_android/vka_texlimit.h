@@ -4,7 +4,7 @@
 // under a floor, and no more than what is not the working set while the system stalls on memory (vktl_pressure_limit). DM_VK_IMG_LIMIT_MB, when set, replaces it, working
 // set and guard too. Eviction is least recently used first and never takes an image used in the current or the previous frame: when
 // everything over the limit is in use the cache stays over it (a working set larger than the limit would otherwise be uploaded again every frame: the thrash
-// docs/reference/memory.md "Texture cache thrash" describes)
+// peanuts-docs/reference/memory.md "Texture cache thrash" describes)
 #ifndef VKA_TEXLIMIT_H
 #define VKA_TEXLIMIT_H
 #include <stdint.h>
@@ -36,13 +36,13 @@ typedef struct {
 //                          again, is what lets a cache that gave RAM back take it again instead of entering pressure a second time at once
 //   shrink 25 %            an eighth back is a change of a few hundred MiB at these sizes; a cache that is genuinely in the way of the system is worth that, and
 //                          below 25 % the system is reclaiming what it can and taking the cache's working set away costs more stall than it saves
-// The measured PSI of the phone sets these (the `image cache pressure` diagnostic line); they are env-tunable (DM_VK_IMG_PSI_HOLD / _EASE / _SHRINK, percent)
+// The measured PSI of the phone sets these (the `image cache pressure` diagnostic line); they are env-tunable (DM_VK_IMG_PSI=1,hold=<p>,ease=<p>,shrink=<p>, percent)
 #define VKTL_PSI_HOLD 10.0
 #define VKTL_PSI_EASE 3.0
 #define VKTL_PSI_SHRINK 25.0
 enum { VKTL_PSI_STEP = 8 };          // give back at most an eighth of what is not the working set in one update
 
-// The switches: DM_VK_IMG_RESERVE_MB picks the RAM reserve's rule, DM_VK_IMG_PSI the pressure policy, and the three marks the policy's thresholds
+// The switches: DM_VK_IMG_RESERVE_MB picks the RAM reserve's rule, DM_VK_IMG_PSI the pressure policy and its three marks (hold=, ease=, shrink= options)
 typedef struct { int mb; int psi; double hold, ease, shrink; } vktl_cfg;
 static inline vktl_cfg vktl_cfg_default(void) { vktl_cfg c = {0, 1, VKTL_PSI_HOLD, VKTL_PSI_EASE, VKTL_PSI_SHRINK}; return c; }
 // The values an env switch gave, made safe: a mark that is not a finite positive percent, or an ease mark at or above the hold mark, would press and ease on the same
@@ -144,13 +144,21 @@ static inline int vktl_budget_spent(uint64_t budget_ns, int k, uint64_t spent_ns
 
 // Whether an image may be evicted now: not held from outside the recording thread, not a playing video's, its last submission done, unused for VKTL_KEEP_FRAMES frames.
 // An image whose content is the GPU's (gpu_owned: rendered, copied or computed into) is never a candidate: its storage holds what the CPU last wrote, not what the GPU made,
-// so a texture made again for it starts empty and stays wrong until the game renders it again (a shadow or a menu background drawn once; docs/reference/rendering.md
+// so a texture made again for it starts empty and stays wrong until the game renders it again (a shadow or a menu background drawn once; peanuts-docs/reference/rendering.md
 // "A GPU-written image evicted and made again empty"). Only with allow_gpu (the policy is pressed past its shrink mark, where lmkd would end the game) and after
 // VKTL_GPU_FRAMES unused frames. last_frame 0 = never used (kept: it was just made)
 static inline int vktl_evictable(uint64_t cur_frame, uint64_t last_frame, int holds, int gpu_owned, int video_playing, int fence_pending, int allow_gpu) {
     if (holds || video_playing || fence_pending || !last_frame || cur_frame <= last_frame) return 0;
     if (gpu_owned) return allow_gpu && cur_frame - last_frame >= (uint64_t)VKTL_GPU_FRAMES;
     return cur_frame - last_frame >= (uint64_t)VKTL_KEEP_FRAMES;
+}
+// PEANUTS: whether a GPU-written image is dead (issue #1499; peanuts-docs/reference/rendering.md "Superseded render targets kept until memory runs out"): 0 = live, 1 = orphaned
+// (the texture object nvnTextureInitialize ran on no longer holds its serial), 2 = superseded (a newer image over the same storage was used after this one: on the Switch
+// that texture's writes went to the same memory, so this content is gone there too). Never before VKTL_GPU_FRAMES unused frames, while busy (held from outside the recording
+// thread, a video's, a level parent, lingering, region writes or an upload pending) or before its last submission is done. last_frame 0 = never used (kept)
+static inline int vktl_dead_kind(uint64_t cur_frame, uint64_t last_frame, int gpu_owned, int busy, int fence_pending, int newer_used, int owner_gone) {
+    if (!gpu_owned || busy || fence_pending || !last_frame || cur_frame <= last_frame || cur_frame - last_frame < (uint64_t)VKTL_GPU_FRAMES) return 0;
+    return newer_used ? 2 : owner_gone ? 1 : 0;
 }
 // Eviction order: images that can be uploaded again before GPU-only ones, then least recently used first (qsort-style: < 0 = a goes first)
 static inline int vktl_order(int gpu_a, uint64_t last_a, int gpu_b, uint64_t last_b) {

@@ -481,7 +481,7 @@ Host side (dm/peanuts/peanuts_nup.{h,c}, C, over dm/host/nup_image.h): `pn_nup_o
 the package DM_ROMFS names (`<game>.nup:update/<v>/romfs`) as layer 0 and, when the selector is
 not `base` (and not empty), `<game>.nup:base` as layer 1. A lookup (`open`, `list`) tries the
 update first, then the base; `list` merges the two directories, the base's children only where the
-update does not name them. An update package already holds a full RomFS (android/NUP.md), so the
+update does not name them. An update package already holds a full RomFS (peanuts-docs/development/android/NUP.md), so the
 base is a safety net; a base without a RomFS (Pokopia) is simply absent ("+ base (none: ...)").
 Raw entries: pread at the extent; zstd entries: `nup_z_get` on open, held until `close`
 (`nup_z_put`), memcpy from the decompressed buffer. peanuts.c: a DM_ROMFS that `pn_nup_is_spec`

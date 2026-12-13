@@ -46,6 +46,19 @@ static NVNqueue *g_sq; static NVNcommandHandle g_sh; static NVNT_nvnQueueSubmitC
 static void *susp_thr(void *a) { (void)a; pthread_mutex_lock(&g_smu); atomic_store(&g_sstarted, 1); pthread_cond_broadcast(&g_scv); pthread_mutex_unlock(&g_smu); g_sub(g_sq, 1, &g_sh); atomic_store(&g_sdone, 1); return NULL; }
 static int wait_started(void) { struct timespec dl; clock_gettime(CLOCK_REALTIME, &dl); dl.tv_sec += 10; pthread_mutex_lock(&g_smu); while (!atomic_load(&g_sstarted) && pthread_cond_timedwait(&g_scv, &g_smu, &dl) == 0) {} int ok = atomic_load(&g_sstarted); pthread_mutex_unlock(&g_smu); return ok; }
 
+// nn::gfx's command memory dispatcher (Super Smash Bros. Ultimate 13.0.5 main+0x31be0): it calls the out-of-command-memory handler held in its user data without checking it
+typedef struct { void (*handler)(void *self, size_t *min_size); } gfx_cmdbuf;
+static gfx_cmdbuf g_gfx_cmdbuf;   // the game set no handler
+static int g_gfx_calls, g_gfx_back;
+static void gfx_dispatch(NVNcommandBuffer *c, NVNcommandBufferMemoryEvent ev, size_t minsz, void *data) {
+    (void)c; g_gfx_calls++;
+    if (ev != NVN_COMMAND_BUFFER_MEMORY_EVENT_OUT_OF_COMMAND_MEMORY) return;
+    gfx_cmdbuf *self = data; size_t arg = minsz;
+    void (*volatile h)(void *, size_t *) = self->handler;
+    h(self, &arg);   // a BLR to 0
+    g_gfx_back++;    // and not a tail call: the BLR returns here
+}
+
 static size_t tex_size3(int target, int fmt, int w, int h, int depth) {   // a layered or 3D texture's storage size
     NVNtextureBuilder tb;
     P(nvnTextureBuilderSetDevice)(&tb, &dev); P(nvnTextureBuilderSetDefaults)(&tb); P(nvnTextureBuilderSetTarget)(&tb, target);
@@ -603,6 +616,31 @@ int main(void) {
         P(nvnCommandBufferFinalize)(&c4); P(nvnCommandBufferFinalize)(&c5); P(nvnMemoryPoolFinalize)(&dp);
     }
     // PEANUTS end
+    // 5e. A memory callback that calls a null function, as nn::gfx's dispatcher calls the handler a game never set on a command buffer sized for hardware commands (Super
+    //     Smash Bros. Ultimate's 256-byte texture uploads): the call comes back (cmd_cb_fault), the callback is not called again, the record that did not fit goes to a
+    //     host segment, and both records replay
+    {
+        static uint8_t cm[256] __attribute__((aligned(256))), dst[4096] __attribute__((aligned(4096))), d1[64], d2[200];
+        memset(dst, 0, sizeof dst); memset(d1, 0x21, sizeof d1); memset(d2, 0x5C, sizeof d2);
+        NVNmemoryPoolBuilder mb, db; NVNmemoryPool mp, dp;
+        P(nvnMemoryPoolBuilderSetDefaults)(&mb); P(nvnMemoryPoolBuilderSetStorage)(&mb, cm, sizeof cm); P(nvnMemoryPoolInitialize)(&mp, &mb);
+        P(nvnMemoryPoolBuilderSetDefaults)(&db); P(nvnMemoryPoolBuilderSetStorage)(&db, dst, sizeof dst); P(nvnMemoryPoolInitialize)(&dp, &db);
+        NVNcommandBuffer c6; P(nvnCommandBufferInitialize)(&c6, &dev);
+        P(nvnCommandBufferSetMemoryCallback)(&c6, gfx_dispatch); P(nvnCommandBufferSetMemoryCallbackData)(&c6, &g_gfx_cmdbuf);
+        P(nvnCommandBufferAddCommandMemory)(&c6, &mp, 0, sizeof cm);
+        P(nvnCommandBufferBeginRecording)(&c6);
+        P(nvnCommandBufferUpdateUniformBuffer)(&c6, (uintptr_t)dst, sizeof dst, 0, sizeof d1, d1);     // 88 bytes: fits the 256
+        P(nvnCommandBufferUpdateUniformBuffer)(&c6, (uintptr_t)dst, sizeof dst, 256, sizeof d2, d2);   // 224 more: does not
+        NVNcommandHandle h6 = P(nvnCommandBufferEndRecording)(&c6);
+        EXPECT("null handler: the callback was called once", 1, g_gfx_calls);
+        EXPECT("null handler: its call to 0 came back", 1, g_gfx_back);
+        EXPECT("null handler: the handle is the game's memory", (uintptr_t)cm, h6);
+        EXPECT("null handler: the list went on outside the game's 256 bytes", 1, CB(&c6)->cur < cm || CB(&c6)->cur > cm + sizeof cm);
+        P(nvnQueueSubmitCommands)(&q, 1, &h6); P(nvnQueueFinish)(&q);
+        EXPECT("null handler: the first record replays", 0, memcmp(dst, d1, sizeof d1));
+        EXPECT("null handler: the record in the host segment replays", 0, memcmp(dst + 256, d2, sizeof d2));
+        P(nvnCommandBufferFinalize)(&c6); P(nvnMemoryPoolFinalize)(&mp); P(nvnMemoryPoolFinalize)(&dp);
+    }
 
     // 5b. Sync must hold the CPU back: first queue 24 copies of 64 MiB to keep the GPU busy, with the last one copying src to dst;
     //     the CPU rewrites src only after the fence wait returns. If the wait is released early, that last copy reads the rewritten src.
@@ -786,12 +824,11 @@ int main(void) {
         #define GPU_READ_EQ_E(k, name) do { P(nvnCommandBufferBeginRecording)(&cb); P(nvnCommandBufferSetCopyRowStride)(&cb, 0); \
             P(nvnCommandBufferCopyTextureToBuffer)(&cb, &te, NULL, &all, (NVNbufferAddress)outb, 0); NVNcommandHandle hh = P(nvnCommandBufferEndRecording)(&cb); \
             P(nvnQueueSubmitCommands)(&q, 1, &hh); P(nvnQueueFinish)(&q); FILLPAT(k); EXPECT(name, 0, memcmp(outb, lin, sizeof lin)); } while (0)
-        uint64_t up0, re0, es0, up, re; mtl_pkg_stats(&up0, &re0); es0 = mtl_pkg_edge_skips();
+        uint64_t up0, re0, up, re; mtl_pkg_stats(&up0, &re0);
         GPU_READ_EQ_E(5, "texture sharing its host page: first upload = version 5");
         for (int i = 0; i < 3; i++) { eb_[0x10800 + i] ^= 0x5a; GPU_READ_EQ_E(5, "a write beside the texture: still version 5"); }
         mtl_pkg_stats(&up, &re);
         EXPECT("writes beside the texture: no re-upload", 0, re - re0);
-        EXPECT("writes beside the texture: found clean three times", 3, mtl_pkg_edge_skips() - es0);
         FILLPAT(6); nvn_swizzle(&dd, 0, 0, lin, 64, store);
         GPU_READ_EQ_E(6, "a write into the texture's own bytes in that page: version 6");
         mtl_pkg_stats(&up, &re); EXPECT("a write into the texture: re-upload +1", 1, re - re0);

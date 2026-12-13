@@ -163,9 +163,13 @@ class R:
         n = self.take('<i')
         if n < 0: return self.raw(-2 * n).decode('utf-16-le')[:-1]
         return self.raw(n)[:-1].decode('utf-8', 'replace') if n else ''
+    def u8str(self):   # a version 12 pak's file name in its directory index: u32 byte count, UTF-8, no NUL (directory names keep FString's NUL)
+        return self.raw(self.take('<i')).decode('utf-8', 'replace')
 
 # PEANUTS(upstream-candidate): PAK v6 (Borderlands 3, UE 4.20) and v7 use the legacy index.
-LEGACY = (4, 6, 7, 8, 9)   # PEANUTS: 9 added (below). Legacy pak versions read (the per-file index); 11 has the encoded one. Version 8 (DRAGON BALL Z: KAKAROT, UE 4.2x) keeps version 4's index with the FPakEntry
+# Version 12 (PakFile_Version_Utf8PakDirectory, Unreal Engine 5.8.1: Professor Layton and the New World of Steam, L5LT_UE-Switch.pak) has version 11's footer (magic 0xcc from the end,
+#   five names) and encoded index
+LEGACY = (4, 5, 6, 7, 8, 9)   # PEANUTS: 9 added (below); 5 (PakFile_Version_RelativeChunkOffsets, UE 4.20: What Remains of Edith Finch) is version 4 with block offsets from the entry. Legacy pak versions read (the per-file index); 11 has the encoded one. Version 8 (DRAGON BALL Z: KAKAROT, UE 4.2x) keeps version 4's index with the FPakEntry
 #   compression method as an index (from 1) into the footer's method names, and version 11's footer: key GUID, encrypted flag, magic 0xcc from the end, five 32-byte names after the SHA-1
 # PEANUTS: version 9 (PakFile_Version_FrozenIndex, UE 4.25: One Piece Odyssey, Kizok/Content/Paks/pakchunk*-Switch.pak) is version 8 plus one byte, bIndexIsFrozen, between the SHA-1 and
 #   the names (FPakInfo::Serialize), so its magic is 0xcd from the end. With the byte clear the index is version 8's; set, it is a memory image (frozen_index below)
@@ -187,12 +191,12 @@ def pak_version(f):
 def footer(f):
     """(encrypted index, index offset, index size, compression method names by number from 1, version); ValueError when the index does not lie inside the file"""
     back, ver = magic_back(f)
-    # PEANUTS(upstream-candidate): v6 and v7 use the legacy footer.
-    if ver in (4, 6, 7, 11) and (ver in (4, 6, 7)) != (back == 0x2c) or ver == 8 and back == 0x2c or (ver == 9) != (back == 0xcd): raise ValueError(f'a version {ver} pak footer with its magic {back:#x} bytes from the end, where that version has none')   # PEANUTS: version 9 only at 0xcd
-    if ver in (4, 6, 7):
+    # PEANUTS(upstream-candidate): v5, v6 and v7 use the legacy footer.
+    if ver in (4, 5, 6, 7, 11, 12) and (ver in (4, 5, 6, 7)) != (back == 0x2c) or ver == 8 and back == 0x2c or (ver == 9) != (back == 0xcd): raise ValueError(f'a version {ver} pak footer with its magic {back:#x} bytes from the end, where that version has none')   # PEANUTS: version 9 only at 0xcd
+    if ver in (4, 5, 6, 7):
         f.seek(-0x2d, 2); ft = f.read(0x2d); ioff, isz = struct.unpack_from('<QQ', ft, 9)
         enc, methods = ft[0], [LEGACY_METHODS.get(i, f'flags {i}') for i in range(1, 8)]
-    elif ver not in (8, 9, 11): raise ValueError(f'pak version {ver}, only {", ".join(map(str, LEGACY))} and 11 are read')   # PEANUTS: 9
+    elif ver not in (8, 9, 11, 12): raise ValueError(f'pak version {ver}, only {", ".join(map(str, LEGACY))}, 11 and 12 are read')   # PEANUTS: 9
     else:
         f.seek(-(back + 21), 2); ft = f.read(back + 21); k = 21
         ioff, isz = struct.unpack_from('<QQ', ft, k + 8)
@@ -367,7 +371,7 @@ class Pak:
         for _ in range(d.take('<i')):
             dn = d.fstr()
             for _ in range(d.take('<i')):
-                fn = d.fstr(); at = d.take('<i')
+                fn = d.u8str() if self.version >= 12 else d.fstr(); at = d.take('<i')
                 if at == DELETED: self.deleted.add((dn + fn).lstrip('/'))   # PEANUTS(upstream-candidate): DELETED
                 else: self.files[(dn + fn).lstrip('/')] = at
     def read_at(self, off, n, enc):
@@ -622,40 +626,82 @@ def io_library_name(toc, i, names):
         if city64(n[len('ShaderArchive-'):].lower().encode('utf-16-le')).to_bytes(8, 'little') == h: return n
     return f'ShaderArchive-IoStore-{h.hex()}'
 
-def io_archive(toc, i, decode, chunk=None):
-    """An IoStore shader library (Unreal Engine 5: FIoStoreShaderCodeArchive) as a version 2 shader code archive with every shader decoded, the form the shader tools read.
-    The library chunk: u32 version (1), shader map hashes (20 bytes each), shader hashes (20 each), the shader groups' chunk IDs (12 each), shader map entries {u32 first index, u32 shader count},
-    shader entries (u64: frequency in bits 0-3, group in 4-33, offset in the group's decoded bytes from bit 34), group entries {u32 first index, u32 shader count, u32 raw size, u32 stored size},
-    shader indices (u32): each a u32 count and its elements. Each group is one ShaderCode chunk holding its shaders end to end, Oodle-compressed as a whole when its stored size is below its raw
-    size (FINAL FANTASY RESONANCE: 5,919 groups of 74,244 shaders); a shader runs to the next shader's offset in its group, or to the group's end. chunk(chunk ID) → (container, index) looks a
-    group up in every container under the RomFS: a patch container's library lists the groups it did not change from the base container's"""
-    r = R(toc.read(i, decode), what=f'{toc.path}: shader library chunk {i}')
-    if r.take('<I') != 1: raise ValueError(f'{toc.path}: shader library chunk {i} is not version 1')
-    maph = r.raw(20 * r.take('<I')); nsh = r.take('<I'); shh = r.raw(20 * nsh)
+# PEANUTS begin: stream IoStore shader libraries to disk one group at a time instead of holding all decoded shaders and concatenating them in memory (~2.1 GB peak on FINAL FANTASY RESONANCE).
+# The width of an IoStore shader library's shader map and shader hashes: 20 (FSHAHash; FINAL FANTASY RESONANCE, UE 5.6), or 8 (a u64 per hash, UE 5.8.1; Professor Layton and the New World of
+# Steam, L5LT_UE-Switch.utoc, 2,342 maps / 9,019 shaders / 2,701 groups). The layout decides: the width whose tables end exactly at the chunk's end, 20 tried first
+IO_LIBRARY_HASH_WIDTHS = (20, 8)
+
+def io_library_tables(b, hw, what):
+    """An IoStore shader library chunk's tables with hw-byte hashes -> (map hashes, shader count, shader hashes, group chunk IDs, map entries, entry count, entries, group entries,
+    indices); ValueError unless they end exactly at the chunk's end and agree with each other"""
+    r = R(b, what=what)
+    if r.take('<I') != 1: raise ValueError(f'{what} is not version 1')
+    maph = r.raw(hw * r.take('<I')); nsh = r.take('<I'); shh = r.raw(hw * nsh)
     gids = [r.raw(12) for _ in range(r.take('<I'))]
     maps = [r.take('<II') for _ in range(r.take('<I'))]
     n = r.take('<I'); ents = r.array('Q', n)
     groups = [r.take('<IIII') for _ in range(r.take('<I'))]
     idx = r.array('I', r.take('<I'))
-    if r.o != len(r.b) or n != nsh or len(gids) != len(groups): raise ValueError(f'{toc.path}: shader library chunk {i} does not parse')
-    code = [None] * n
+    if r.o != len(r.b) or n != nsh or len(gids) != len(groups): raise ValueError(f'{what} does not parse')
+    return maph, nsh, shh, gids, maps, n, ents, groups, idx
+
+def write_io_archive(dest, toc, i, decode, chunk=None):
+    """Stream an IoStore shader library (Unreal Engine 5: FIoStoreShaderCodeArchive) to seekable file dest as a version 2 shader code archive with every shader decoded; → shader count.
+    The library chunk: u32 version (1), shader map hashes (20 bytes each), shader hashes (20 each), the shader groups' chunk IDs (12 each), shader map entries {u32 first index, u32 shader count},
+    shader entries (u64: frequency in bits 0-3, group in 4-33, offset in the group's decoded bytes from bit 34), group entries {u32 first index, u32 shader count, u32 raw size, u32 stored size},
+    shader indices (u32): each a u32 count and its elements. Each group is one ShaderCode chunk holding its shaders end to end, Oodle-compressed as a whole when its stored size is below its raw
+    size (FINAL FANTASY RESONANCE: 5,919 groups of 74,244 shaders); a shader runs to the next shader's offset in its group, or to the group's end. chunk(chunk ID) → (container, index) looks a
+    group up in every container under the RomFS: a patch container's library lists the groups it did not change from the base container's"""
+    b = toc.read(i, decode)
+    for hw in IO_LIBRARY_HASH_WIDTHS:
+        try: maph, nsh, shh, gids, maps, n, ents, groups, idx = io_library_tables(b, hw, f'{toc.path}: shader library chunk {i}')
+        except ValueError:
+            if hw == IO_LIBRARY_HASH_WIDTHS[-1]: raise
+            continue
+        break
+    if hw != 20:   # the version 2 archive written below has 20-byte hash slots, which its readers skip: each hash is kept, zero-padded
+        maph = b''.join(maph[k:k + hw] + bytes(20 - hw) for k in range(0, len(maph), hw))
+        shh = b''.join(shh[k:k + hw] + bytes(20 - hw) for k in range(0, len(shh), hw))
+    lengths, resolved = [-1] * n, []
     for g, (gid, (first, cnt, raw, stored)) in enumerate(zip(gids, groups)):
         owner = chunk(gid) if chunk else (toc, toc.index.get(gid))
         if not owner or owner[1] is None: raise ValueError(f'{toc.path}: shader group {g} ({gid.hex()}) is in no container under the RomFS')
+        if owner[0].encrypted and not owner[0].key: raise ValueError(f'{owner[0].path}: the container is encrypted and no key was given')
+        mine = sorted(((ents[s] >> 34, s) for s in idx[first:first + cnt]))
+        spans = []
+        for (at, s), (nxt, _) in zip(mine, mine[1:] + [(raw, None)]):
+            if (ents[s] >> 4) & 0x3FFFFFFF != g: raise ValueError(f'{toc.path}: shader {s} is listed in group {g} but names another')
+            if at > raw or nxt > raw or at > nxt: raise ValueError(f'{toc.path}: shader {s} in group {g} has range {at}..{nxt} outside {raw}')
+            lengths[s] = nxt - at
+            spans.append((at, nxt, s))
+        resolved.append((g, owner, raw, stored, spans))
+    if any(l < 0 for l in lengths): raise ValueError(f'{toc.path}: {sum(l < 0 for l in lengths)} shaders in no group')
+    out, offsets, off = bytearray(struct.pack('<II', ARCHIVE_VERSION, len(maph) // 20) + maph + struct.pack('<I', n) + shh + struct.pack('<I', len(maps))), [0] * n, 0
+    for a, c in maps: out += struct.pack('<IIII', a, c, 0, 0)
+    out += struct.pack('<I', n)
+    for s, (e, l) in enumerate(zip(ents, lengths)):
+        offsets[s] = off
+        out += struct.pack('<QIIB', off, l, l, e & 0xF)
+        off += l
+    out += struct.pack('<I', 0) + struct.pack(f'<I{len(idx)}I', len(idx), *idx)
+    dest.write(out)
+    code_base = dest.tell()
+    pos = code_base
+    for g, owner, raw, stored, spans in resolved:
         d = owner[0].read(owner[1], decode)
         if len(d) != stored: raise ValueError(f'{toc.path}: shader group {g} is {len(d)} bytes, its entry says {stored}')
         if stored < raw: d = decode(d, raw)
-        mine = sorted(((ents[s] >> 34, s) for s in idx[first:first + cnt]))
-        for (at, s), (nxt, _) in zip(mine, mine[1:] + [(raw, None)]):
-            if (ents[s] >> 4) & 0x3FFFFFFF != g: raise ValueError(f'{toc.path}: shader {s} is listed in group {g} but names another')
-            code[s] = d[at:nxt]
-    if any(c is None for c in code): raise ValueError(f'{toc.path}: {sum(c is None for c in code)} shaders in no group')
-    out, off = bytearray(struct.pack('<II', ARCHIVE_VERSION, len(maph) // 20) + maph + struct.pack('<I', n) + shh + struct.pack('<I', len(maps))), 0
-    for a, c in maps: out += struct.pack('<IIII', a, c, 0, 0)
-    out += struct.pack('<I', n)
-    for e, c in zip(ents, code): out += struct.pack('<QIIB', off, len(c), len(c), e & 0xF); off += len(c)
-    out += struct.pack('<I', 0) + struct.pack(f'<I{len(idx)}I', len(idx), *idx)
-    return bytes(out) + b''.join(code)
+        if len(d) < raw: raise ValueError(f'{toc.path}: shader group {g} decoded to {len(d)} bytes, its entry says {raw}')
+        for at, nxt, s in spans:
+            target = code_base + offsets[s]
+            if pos != target:
+                dest.seek(target)
+                pos = target
+            chunk_bytes = d[at:nxt]
+            dest.write(chunk_bytes)
+            pos += len(chunk_bytes)
+    return n
+# PEANUTS end
 
 def mount_order(path):
     """A container's place in the mount stack: the game's container first, then the numbered patch chunks in order. A chunk ID that two containers both have resolves to the later container, as in
@@ -713,7 +759,10 @@ def inline_shaders(path, key=None):
         if ver == 9 and not enc:
             d = read_range(f, ioff, isz, path)
             if USB_A in d or USB_W in d: return False
-            if b'.uexp\0' not in d and '.uexp\0'.encode('utf-16-le') not in d: return None   # movie and sound paks (pakchunk1, pakchunk10): nothing to scan
+            if b'.uexp\0' in d or '.uexp\0'.encode('utf-16-le') in d: return True
+            # PEANUTS: v9 paks with GlobalShaderCache- alongside IoStore containers (e.g. Demon Slayer)
+            if b'GlobalShaderCache-' in d or 'GlobalShaderCache-'.encode('utf-16-le') in d: return inline_in_containers(path)
+            return None   # movie and sound paks (pakchunk1, pakchunk10): nothing to scan
         if ver == 6:
             # PEANUTS(upstream-candidate): a v6 pak (BORDERLANDS 3 base) can still carry .ushaderbytecode archives; check its index. Other legacy versions keep True (dev)
             if enc and not key: return True
@@ -787,9 +836,12 @@ def job(romfs, main_nso, work, decode=None, pak_decode=None):   # PEANUTS: pak_d
         for i in t.of_type(IO_SHADER_LIBRARY):
             if t.ids[i] in seen: continue   # a library the patch container replaces: its chunk ID is the same, and its tables are the current ones
             seen.add(t.ids[i])
-            name = io_library_name(t, i, names) + '.ushaderbytecode'; b = io_archive(t, i, decode, chunk.get)
-            open(os.path.join(work, 'archives', name), 'wb').write(b)
-            listing.append(dict(name=name, pak=os.path.relpath(t.path, romfs), path=f'chunk {t.ids[i].hex()}', shaders=len(archive(b)['shaders']), compressed=0, compression='IoStore, decoded'))
+            # PEANUTS begin: stream decoded IoStore archives directly to disk instead of holding the full archive in memory and re-parsing it for the count.
+            name = io_library_name(t, i, names) + '.ushaderbytecode'
+            with open(os.path.join(work, 'archives', name), 'wb') as f:
+                n = write_io_archive(f, t, i, decode, chunk.get)
+            listing.append(dict(name=name, pak=os.path.relpath(t.path, romfs), path=f'chunk {t.ids[i].hex()}', shaders=n, compressed=0, compression='IoStore, decoded'))
+            # PEANUTS end
     for pak in unreal_paks(romfs, inline=False, mains=[main_nso]):
         p = Pak(pak, keys(pak))
         for path in sorted(x for x in p.files if x.endswith('.ushaderbytecode')):
@@ -832,8 +884,13 @@ def finish(work, out):
         source = os.path.join(work, 'archives', x['name'])
         tmp = os.path.join(out, x['name'] + '.partial')
         if x.get('compression') in ('LZ4', 'IoStore, decoded'):
-            import shutil
-            shutil.copyfile(source, tmp)
+            try:
+                try: os.unlink(tmp)
+                except FileNotFoundError: pass
+                os.link(source, tmp)
+            except OSError:
+                import shutil
+                shutil.copyfile(source, tmp)
         else:
             with open(source, 'rb') as f: src = f.read()
             a = archive(src, x['name'])
@@ -853,6 +910,17 @@ def lslg(s):
     c = k - 4 - ncode
     if c < 4 or struct.unpack_from('<I', s, c - 4)[0] != ncode or k + nctl > len(s): return None
     return s[4:6].decode('latin1'), s[k:k + nctl], s[c:c + ncode]
+
+def nvn_record(s):
+    """A decoded Switch shader with LSLG's body but no LSLG front (Unreal Engine 5.8.1, Professor Layton and the New World of Steam's IoStore libraries: Unreal's parameter bindings first, no magic or stage tag):
+    u32 code length, the code area, u32 control length and the control section (0x880 bytes, version 1's magic), then a short tail (24 or 33 bytes). Proved as lslg proves it: both
+    lengths before their areas, and the code length the control section names. → (control section, code area), or None if the layout differs; the caller takes the stage from the code"""
+    k = s.find(b'\x34\x12\x76\x98')
+    if k < 8 or k + 0x708 > len(s): return None
+    nctl, ncode = struct.unpack_from('<I', s, k - 4)[0], struct.unpack_from('<I', s, k + 0x704)[0]
+    c = k - 4 - ncode
+    if c < 4 or struct.unpack_from('<I', s, c - 4)[0] != ncode or k + nctl > len(s): return None
+    return s[k:k + nctl], s[c:c + ncode]
 
 CTL_NVN2 = b'\x34\x12\x76\x98\xc9\0\0\0'
 def sage_record(s):

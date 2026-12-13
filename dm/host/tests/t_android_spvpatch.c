@@ -352,6 +352,19 @@ int main(void) {
     }
     CHECK(!vka_spv_vin_retype(SPV_TRI_VERT, n, 4, 0, &on, err, sizeof err), "a location the module does not read is refused");
     CHECK(!vka_spv_vin_retype(SPV_TRI_VERT, n, 1, 1, &on, err, sizeof err), "a location both uint and int is refused");
+    {   // PEANUTS: VKA_VIN_CVT: location 0 (uint) converted (OpConvertUToF, 112) instead of bit-cast (124), location 1 (int) still bit-cast; a converted location not retyped is refused
+        size_t bn = 0; uint32_t *b = vka_spv_vin_retype(SPV_TRI_VERT, n, 1, 2, &bn, err, sizeof err);
+        uint32_t *c = vka_spv_vin_retype(SPV_TRI_VERT, n, 1 | 1u << VKA_VIN_CVT, 2, &on, err, sizeof err);
+        CHECK(b && c, "selftest vertex shader not converted: %s", err);
+        if (b && c) {
+            int cast_all = count_op(b, bn, 124) - count_op(SPV_TRI_VERT, n, 124), conv = count_op(c, on, 112) - count_op(SPV_TRI_VERT, n, 112), cast = count_op(c, on, 124) - count_op(SPV_TRI_VERT, n, 124);
+            CHECK(conv >= 1 && cast >= 1 && conv + cast == cast_all, "the uint input's loads converted, the int input's bit-cast (%d + %d of %d)", conv, cast, cast_all);
+            CHECK(count_op(c, on, 111) == count_op(SPV_TRI_VERT, n, 111), "no OpConvertSToF: the int input is not converted");
+            if (val) CHECK(validate(c, on, "selftest vertex converted"), "valid converted SPIR-V");
+        }
+        free(b); free(c);
+        CHECK(!vka_spv_vin_retype(SPV_TRI_VERT, n, 1, 2u << VKA_VIN_CVT, &on, err, sizeof err), "a converted location that is not retyped is refused");
+    }
     {   // vka_spv_subgroup_rows: a module decorating BuiltIn SubgroupId (40) or NumSubgroups (38) addresses whole subgroups; SubgroupLocalInvocationId (41) alone does not
         uint32_t m[] = {0x07230203, 0x00010300, 0, 8, 0, 2u << 16 | 17, 1, 4u << 16 | 71, 5, 11, 41, 4u << 16 | 71, 6, 11, 40};   // OpCapability Shader; OpDecorate %5/%6 BuiltIn
         CHECK(vka_spv_subgroup_rows(m, sizeof m / 4), "SubgroupId found");
@@ -661,8 +674,8 @@ int main(void) {
         }
         CHECK(!vka_spv_quad_shfl(tab_frag, sizeof tab_frag / 4, &qo, &sites, err, sizeof err) && !err[0] && !sites, "a module without shuffles is left alone, with no error");
     }   // PEANUTS end
-    // DM_VK_PFB_SPV_DIR=<folder of .spv modules>: each one that reads the pool rewritten (vertex-pipeline stores allowed, early tests asked for) and validated
-    const char *pd = getenv("DM_VK_PFB_SPV_DIR");
+    // DM_VK_SPV_DIR=<folder of .spv modules>: each one that reads the pool rewritten (vertex-pipeline stores allowed, early tests asked for) and validated
+    const char *pd = getenv("DM_VK_SPV_DIR");
     if (pd) {
         DIR *dir = opendir(pd); int nmod = 0, nrw = 0;
         struct dirent *de;
@@ -795,6 +808,93 @@ int main(void) {
             if (val) CHECK(validate(lg, ln, "gs link reuse input"), "gs link reused input valid");
             free(lg);
         }
+    }
+    {   // vka_spv_cs_img_ubo: NOSLOT 32-element storage image array indexed by constant UBO_PTR words
+        static const uint32_t CS_IMG_UBO_OK[336] = {
+            0x07230203, 0x00010300, 0x00070000, 0x00000038, 0x00000000, 0x00020011, 0x00000001, 0x00020011, 0x00000031, 0x00020011, 0x0000001f, 0x00020011,
+            0x000014bd, 0x0008000a, 0x5f565053, 0x5f545845, 0x63736564, 0x74706972, 0x695f726f, 0x7865646e, 0x00676e69, 0x0006000b, 0x00000001, 0x4c534c47,
+            0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0005000f, 0x00000005, 0x00000002, 0x6e69616d, 0x00000000, 0x00060010,
+            0x00000002, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00040047, 0x00000003, 0x00000006, 0x00000010, 0x00050048, 0x00000004, 0x00000000,
+            0x00000023, 0x00000000, 0x00030047, 0x00000004, 0x00000002, 0x00040047, 0x00000005, 0x00000022, 0x00000000, 0x00040047, 0x00000005, 0x00000021,
+            0x00000000, 0x00040047, 0x00000006, 0x00000006, 0x00000004, 0x00050048, 0x00000007, 0x00000000, 0x00000023, 0x00000000, 0x00030047, 0x00000007,
+            0x00000003, 0x00040047, 0x00000008, 0x00000022, 0x00000000, 0x00040047, 0x00000008, 0x00000021, 0x00000001, 0x00040047, 0x00000009, 0x00000022,
+            0x00000000, 0x00040047, 0x00000009, 0x00000021, 0x00000004, 0x00030047, 0x0000000a, 0x000014b4, 0x00030047, 0x0000000b, 0x000014b4, 0x00020013,
+            0x0000000c, 0x00030021, 0x0000000d, 0x0000000c, 0x00040015, 0x0000000e, 0x00000020, 0x00000000, 0x00040015, 0x0000000f, 0x00000020, 0x00000001,
+            0x00030016, 0x00000010, 0x00000020, 0x00040017, 0x00000011, 0x0000000e, 0x00000004, 0x00040017, 0x00000012, 0x0000000f, 0x00000002, 0x00040017,
+            0x00000013, 0x00000010, 0x00000004, 0x0004002b, 0x0000000e, 0x00000014, 0x00000040, 0x0004001c, 0x00000003, 0x00000011, 0x00000014, 0x0003001e,
+            0x00000004, 0x00000003, 0x00040020, 0x00000015, 0x00000002, 0x00000004, 0x0004003b, 0x00000015, 0x00000005, 0x00000002, 0x00040020, 0x00000016,
+            0x00000002, 0x0000000e, 0x0003001d, 0x00000006, 0x0000000e, 0x0003001e, 0x00000007, 0x00000006, 0x00040020, 0x00000017, 0x00000002, 0x00000007,
+            0x0004003b, 0x00000017, 0x00000008, 0x00000002, 0x00090019, 0x00000018, 0x00000010, 0x00000001, 0x00000000, 0x00000000, 0x00000000, 0x00000002,
+            0x00000002, 0x0004002b, 0x0000000e, 0x00000019, 0x00000020, 0x0004001c, 0x0000001a, 0x00000018, 0x00000019, 0x00040020, 0x0000001b, 0x00000000,
+            0x0000001a, 0x0004003b, 0x0000001b, 0x00000009, 0x00000000, 0x00040020, 0x0000001c, 0x00000000, 0x00000018, 0x0004002b, 0x0000000f, 0x0000001d,
+            0x00000000, 0x0004002b, 0x0000000e, 0x0000001e, 0x00000000, 0x0004002b, 0x0000000e, 0x0000001f, 0x00000002, 0x0004002b, 0x0000000e, 0x00000020,
+            0x0000001f, 0x0004002b, 0x0000000e, 0x00000021, 0x00000024, 0x0004002b, 0x0000000e, 0x00000022, 0x00000048, 0x0004002b, 0x0000000e, 0x00000023,
+            0x000fffff, 0x0005002c, 0x00000012, 0x00000024, 0x0000001d, 0x0000001d, 0x00050036, 0x0000000c, 0x00000002, 0x00000000, 0x0000000d, 0x000200f8,
+            0x00000025, 0x00070041, 0x00000016, 0x00000026, 0x00000005, 0x0000001d, 0x00000021, 0x0000001e, 0x0004003d, 0x0000000e, 0x00000027, 0x00000026,
+            0x00050080, 0x0000000e, 0x00000028, 0x00000027, 0x00000021, 0x00050082, 0x0000000e, 0x00000029, 0x00000028, 0x00000027, 0x000500c2, 0x0000000e,
+            0x0000002a, 0x00000029, 0x0000001f, 0x00060041, 0x00000016, 0x0000002b, 0x00000008, 0x0000001d, 0x0000002a, 0x0004003d, 0x0000000e, 0x0000002c,
+            0x0000002b, 0x000500c7, 0x0000000e, 0x0000002d, 0x0000002c, 0x00000023, 0x0007000c, 0x0000000e, 0x0000002e, 0x00000001, 0x00000026, 0x0000002d,
+            0x00000020, 0x00050041, 0x0000001c, 0x0000000a, 0x00000009, 0x0000002e, 0x0004003d, 0x00000018, 0x0000000b, 0x0000000a, 0x00050062, 0x00000013,
+            0x0000002f, 0x0000000b, 0x00000024, 0x00050080, 0x0000000e, 0x00000030, 0x00000027, 0x00000022, 0x00050082, 0x0000000e, 0x00000031, 0x00000030,
+            0x00000027, 0x000500c2, 0x0000000e, 0x00000032, 0x00000031, 0x0000001f, 0x00060041, 0x00000016, 0x00000033, 0x00000008, 0x0000001d, 0x00000032,
+            0x0004003d, 0x0000000e, 0x00000034, 0x00000033, 0x000500c7, 0x0000000e, 0x00000035, 0x00000034, 0x00000023, 0x00050041, 0x0000001c, 0x00000036,
+            0x00000009, 0x00000035, 0x0004003d, 0x00000018, 0x00000037, 0x00000036, 0x00040063, 0x00000037, 0x00000024, 0x0000002f, 0x000100fd, 0x00010038
+        };
+        static const uint32_t CS_IMG_UBO_DYN[162] = {
+            0x07230203, 0x00010300, 0x00070000, 0x0000001d, 0x00000000, 0x00020011, 0x00000001, 0x00020011, 0x00000031, 0x00020011, 0x0000001f, 0x0003000e,
+            0x00000000, 0x00000001, 0x0006000f, 0x00000005, 0x00000001, 0x6e69616d, 0x00000000, 0x00000002, 0x00060010, 0x00000001, 0x00000011, 0x00000001,
+            0x00000001, 0x00000001, 0x00040047, 0x00000002, 0x0000000b, 0x0000001c, 0x00040047, 0x00000003, 0x00000022, 0x00000000, 0x00040047, 0x00000003,
+            0x00000021, 0x00000004, 0x00020013, 0x00000004, 0x00030021, 0x00000005, 0x00000004, 0x00040015, 0x00000006, 0x00000020, 0x00000000, 0x00040015,
+            0x00000007, 0x00000020, 0x00000001, 0x00030016, 0x00000008, 0x00000020, 0x00040017, 0x00000009, 0x00000006, 0x00000003, 0x00040017, 0x0000000a,
+            0x00000007, 0x00000002, 0x00040017, 0x0000000b, 0x00000008, 0x00000004, 0x00040020, 0x0000000c, 0x00000001, 0x00000009, 0x0004003b, 0x0000000c,
+            0x00000002, 0x00000001, 0x00040020, 0x0000000d, 0x00000001, 0x00000006, 0x00090019, 0x0000000e, 0x00000008, 0x00000001, 0x00000000, 0x00000000,
+            0x00000000, 0x00000002, 0x00000002, 0x0004002b, 0x00000006, 0x0000000f, 0x00000020, 0x0004001c, 0x00000010, 0x0000000e, 0x0000000f, 0x00040020,
+            0x00000011, 0x00000000, 0x00000010, 0x0004003b, 0x00000011, 0x00000003, 0x00000000, 0x00040020, 0x00000012, 0x00000000, 0x0000000e, 0x0004002b,
+            0x00000007, 0x00000013, 0x00000000, 0x0004002b, 0x00000006, 0x00000014, 0x00000000, 0x0004002b, 0x00000008, 0x00000015, 0x00000000, 0x0005002c,
+            0x0000000a, 0x00000016, 0x00000013, 0x00000013, 0x0007002c, 0x0000000b, 0x00000017, 0x00000015, 0x00000015, 0x00000015, 0x00000015, 0x00050036,
+            0x00000004, 0x00000001, 0x00000000, 0x00000005, 0x000200f8, 0x00000018, 0x00050041, 0x0000000d, 0x00000019, 0x00000002, 0x00000014, 0x0004003d,
+            0x00000006, 0x0000001a, 0x00000019, 0x00050041, 0x00000012, 0x0000001b, 0x00000003, 0x0000001a, 0x0004003d, 0x0000000e, 0x0000001c, 0x0000001b,
+            0x00040063, 0x0000001c, 0x00000016, 0x00000017, 0x000100fd, 0x00010038
+        };
+        uint32_t ub_binds[1] = {1}, ns_binds[1] = {4};
+        int16_t ub_regs[1] = {3};
+        vka_csimg_site sites[8]; int ns = 0; size_t cn = 0; char cerr[256] = "";
+        uint32_t *ci = vka_spv_cs_img_ubo(CS_IMG_UBO_OK, sizeof CS_IMG_UBO_OK / 4, ub_binds, ub_regs, 1, 0u, ns_binds, 1, (1ull << 0) | (1ull << 1) | (1ull << 4), sites, 8, &ns, &cn, cerr, sizeof cerr);
+        CHECK(ci && ns == 2, "cs img ubo rewrote 2 sites (ns=%d err=%s)", ns, cerr);
+        if (ci) {
+            CHECK(sites[0].binding == 4 && sites[0].orig_bind == 4 && sites[0].ubo_reg == 3 && sites[0].ubo_off == 36 && sites[0].writes == 0,
+                  "site 0: bind=%u orig=%u reg=%d off=%u w=%u", sites[0].binding, sites[0].orig_bind, sites[0].ubo_reg, sites[0].ubo_off, sites[0].writes);
+            CHECK(sites[1].binding == 2 && sites[1].orig_bind == 4 && sites[1].ubo_reg == 3 && sites[1].ubo_off == 72 && sites[1].writes == 1,
+                  "site 1: bind=%u orig=%u reg=%d off=%u w=%u", sites[1].binding, sites[1].orig_bind, sites[1].ubo_reg, sites[1].ubo_off, sites[1].writes);
+            int nonunif_on_dead = 0;
+            for (size_t i = 5; i < cn && (ci[i] >> 16); i += ci[i] >> 16)
+                if ((ci[i] & 0xffff) == 71 && ci[i + 2] == 5300 && (ci[i + 1] == 0x0a || ci[i + 1] == 0x0b)) nonunif_on_dead++;
+            CHECK(nonunif_on_dead == 0, "NonUniform decorations stripped on rewritten access chain and load (%d)", nonunif_on_dead);
+            if (val) CHECK(validate(ci, cn, "cs img ubo"), "cs img ubo rewritten module valid");
+            free(ci);
+        }
+        {   // the first site's (base + 36) - base with another subtrahend (the constant 72): refused, and with it the array's other site (the variable is left as built)
+            uint32_t m[336]; memcpy(m, CS_IMG_UBO_OK, sizeof m); int hit = 0;
+            for (size_t i = 5; i + 4 < 336; i++) if (m[i] == 0x00050082 && m[i + 2] == 0x29 && m[i + 4] == 0x27) { m[i + 4] = 0x22; hit = 1; break; }
+            ns = 0; cn = 0; cerr[0] = 0;
+            uint32_t *cs = hit ? vka_spv_cs_img_ubo(m, 336, ub_binds, ub_regs, 1, 0u, ns_binds, 1, (1ull << 0) | (1ull << 1) | (1ull << 4), sites, 8, &ns, &cn, cerr, sizeof cerr) : NULL;
+            CHECK(hit && !cs && ns == 0, "cs img ubo refuses a subtrahend other than the slot's base (cs=%p ns=%d)", (void *)cs, ns);
+            free(cs);
+        }
+        {   // SPIR-V 1.4: the entry point keeps its model, id and name and lists the new variables as its interface
+            uint32_t m[336]; memcpy(m, CS_IMG_UBO_OK, sizeof m); m[1] = 0x00010400;
+            ns = 0; cn = 0; cerr[0] = 0;
+            uint32_t *c4 = vka_spv_cs_img_ubo(m, 336, ub_binds, ub_regs, 1, 0u, ns_binds, 1, (1ull << 0) | (1ull << 1) | (1ull << 4), sites, 8, &ns, &cn, cerr, sizeof cerr);
+            int ep_ok = 0;
+            for (size_t i = 5; c4 && i < cn && (c4[i] >> 16); i += c4[i] >> 16)
+                if ((c4[i] & 0xffff) == 15) { ep_ok = (c4[i] >> 16) == 7 && c4[i + 1] == 5 && c4[i + 2] == 2 && c4[i + 3] == 0x6e69616d && c4[i + 4] == 0 && c4[i + 5] == 0x38 && c4[i + 6] == 0x39; break; }
+            CHECK(c4 && ns == 2 && ep_ok, "cs img ubo 1.4 entry point: model, id, name kept, 2 new interface ids (ns=%d err=%s)", ns, cerr);
+            free(c4);
+        }
+        ns = 0; cn = 0; cerr[0] = 0;
+        uint32_t *cd = vka_spv_cs_img_ubo(CS_IMG_UBO_DYN, sizeof CS_IMG_UBO_DYN / 4, ub_binds, ub_regs, 1, 0u, ns_binds, 1, (1ull << 4), sites, 8, &ns, &cn, cerr, sizeof cerr);
+        CHECK(!cd && ns == 0, "cs img ubo refuses dynamic non-UBO index (cd=%p ns=%d)", (void *)cd, ns);
+        free(cd);
     }
     // PEANUTS end
     printf("t_android_spvpatch: %s%s\n", g_fail ? "FAILED" : "ok", val ? "" : " (no spirv-val: structure only)");

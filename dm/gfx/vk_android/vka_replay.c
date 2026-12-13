@@ -1,7 +1,7 @@
 // The frame replayer on the phone: replays a frame captured with DM_NVN_CAPTURE on Android (vka_capture.c) against this build's Vulkan replay, without the game, and compares the
 // presented frame with the live one. It is dm/gfx/tests/nvn_replay.m (the Mac's) on the Vulkan replay: the same chunk walk and record relocation (nvn_capture.c), the replay's own
 // mtl_* entry points (vka_*.c) and hle_nvn.c's side tables through two setters. It lives in libnxhost.so (nxhost_replay); android/host/nxreplay.c is the executable that runs it
-// from adb shell (android/TESTING.md "Frame capture and replay"):
+// from adb shell (peanuts-docs/development/android/TESTING.md "Frame capture and replay"):
 //   nxreplay <capture> [--warm n] [--repeat n] [--max-pixels n] [--png path | --no-png] [--list] [--dump serial,...] [--dump-rt] [--dump-gpu] [--out dir] [--no-flip] [--sync]
 // --warm n: n replays in one process, each after the one before (pipelines and images made by the first are kept: the steady-state time); --repeat n: n fresh processes.
 // Each replay prints the submissions' CPU time (recording: mtl_sub_begin to vkQueueSubmit), the frame's GPU time (timestamps), the wall time to the last fence and the draws.
@@ -98,7 +98,7 @@ static void apply_env(const char *head, size_t n) {
 }
 
 // A region goes at the live run's own address when that is free here (the guest block's range, 0x4000000000 and up, is free in the replayer's process): the game keeps GPU addresses
-// inside pool memory (pointers to buffers its shaders follow: docs/reference/shaders.md, global memory at an address loaded from memory), which a region moved elsewhere would leave
+// inside pool memory (pointers to buffers its shaders follow: peanuts-docs/reference/shaders.md, global memory at an address loaded from memory), which a region moved elsewhere would leave
 // pointing at nothing; at a fresh address those reads go astray (the first replays of DKB's tunnel drew NaN blobs and black walls). Otherwise a fresh mapping at the same offset
 // within 64 KiB as the live one
 static uint64_t rp_moved;
@@ -202,6 +202,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
       if (!pp || !*pp) { fprintf(stderr, "DM_RUNTIME_PROFILE build with no DM_PROFILE_PATH: nxreplay has no game profile to load\n"); return 2; }
       const char *err = profile_rt_load(pp);
       if (err) { fprintf(stderr, "profile: %s (%s)\n", err, pp); return 2; }
+      { char ov[256]; profile_rt_env_overrides(ov, sizeof ov); if (*ov) fprintf(stderr, "profile: environment overrides %s\n", ov); }
       const char *sw = profile_rt_load_seed(getenv("DM_PROFILE_SEED"));
       if (sw) fprintf(stderr, "[RED] %s\n", sw);
     }
@@ -244,7 +245,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
         return worst;
     }
     uint64_t tl0 = mono();
-    nvn_serial_floor(1ull << 61);   // the replay's own objects take serials above the capture's (docs/reference/nvn-objects.md)
+    nvn_serial_floor(1ull << 61);   // the replay's own objects take serials above the capture's (peanuts-docs/reference/nvn-objects.md)
     // The file is mapped (private: decoding writes into the chunks); chunks of up to 16 MB are copied out, aligned, the large ones (pool bytes, texture contents) are read in place
     int fd = open(path, O_RDONLY); if (fd < 0) RFAIL("%s: cannot read", path);
     struct stat sb; fstat(fd, &sb); size_t fn = (size_t)sb.st_size;

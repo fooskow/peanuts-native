@@ -220,6 +220,28 @@ class PakV9(unittest.TestCase):
                 got = dict(uepak.v9_shared([(arch, uepak.inline_shaders(arch)), (cooked, True), (other, True)]))
                 self.assertEqual(got, {arch: False, cooked: False, other: True})   # another folder keeps its own answer
 
+    # PEANUTS(upstream-candidate): UE4 v9 pak carrying GlobalShaderCache alongside IoStore export bundles (Demon Slayer 1.53).
+    def test_v9_global_shader_cache_with_iostore_containers(self):
+        toc_magic = b'-==--==--==--==-'
+        for kind in ('legacy', 'frozen'):
+            with self.subTest(kind=kind):
+                p, _ = self.pak(kind, {'Engine/GlobalShaderCache-GLSL_SWITCH.bin': (b'GSC' * 100, 0)})
+                self.assertIs(uepak.inline_shaders(p), False)
+                utoc = os.path.join(os.path.dirname(p), 'pakchunk0-Switch.utoc')
+                # Minimal TOC v2 with 1 ExportBundleData chunk (type 1) and no ShaderCodeLibrary.
+                head = bytearray(144)
+                head[:16] = toc_magic
+                head[16] = 2
+                struct.pack_into('<9I', head, 20, 144, 1, 1, 12, 0, 32, 4096, 0, 1)
+                cid = struct.pack('<QHBB', 1, 0, 0, uepak.IO_EXPORT_BUNDLE_427)
+                rng = (0).to_bytes(5, 'big') + (16).to_bytes(5, 'big')
+                blk = (0).to_bytes(5, 'little') + (16).to_bytes(3, 'little') + (16).to_bytes(3, 'little') + b'\0'
+                with open(utoc, 'wb') as f:
+                    f.write(head + cid + rng + blk)
+                with open(utoc[:-5] + '.ucas', 'wb') as f:
+                    f.write(b'\0' * 16)
+                self.assertIs(uepak.inline_shaders(p), True)
+
     def test_unread_footer_is_red(self):
         import contextlib, io
         p, romfs = self.pak('legacy')

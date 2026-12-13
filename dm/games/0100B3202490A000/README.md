@@ -24,7 +24,7 @@ It renders with **OpenGL**, as [Well Dweller](../0100217023F6C000/README.md) doe
 
 ## Android: the GL window
 
-On Android, `dm/gfx/vk_android/vka_gl.c` forwards the game's EGL and OpenGL to the system's EGL and OpenGL ES. Until now that layer served only GL drawn into textures that NVN shows (NARUTO X BORUTO's interface), so a game whose whole frame is GL had no window. It now gives the game one, following [A game that draws its whole frame with OpenGL on Android](../../../docs/reference/rendering.md#a-game-that-draws-its-whole-frame-with-opengl-on-android):
+On Android, `dm/gfx/vk_android/vka_gl.c` forwards the game's EGL and OpenGL to the system's EGL and OpenGL ES. Until now that layer served only GL drawn into textures that NVN shows (NARUTO X BORUTO's interface), so a game whose whole frame is GL had no window. It now gives the game one, following [A game that draws its whole frame with OpenGL on Android](../../../peanuts-docs/reference/rendering.md#a-game-that-draws-its-whole-frame-with-opengl-on-android):
 
 - **The window surface.** The surface is made on the launcher's window at the game's layer size, and the compositor scales it to the panel.
 - **The swap.** It is held to the frame limit, and the panel is asked for 60 Hz.
@@ -34,10 +34,10 @@ The cost is in the game's own size: 1920x1080 docked (the launcher's default) an
 
 ## Found on this game
 
-- [A game that draws its whole frame with OpenGL on Android](../../../docs/reference/rendering.md#a-game-that-draws-its-whole-frame-with-opengl-on-android): its EGL window surface and swap had no Android implementation.
+- [A game that draws its whole frame with OpenGL on Android](../../../peanuts-docs/reference/rendering.md#a-game-that-draws-its-whole-frame-with-opengl-on-android): its EGL window surface and swap had no Android implementation.
 
 ## Open
 
 - **A run on the phone:** the boot, the window surface and its size, the first room, the attract movies (nn::movie into GL textures), sound, saves, and the frame rate and temperature.
-- **Client-memory vertex arrays:** if the runner draws from client memory with a vertex array object bound, which desktop GL allows and OpenGL ES 3 does not, those draws fail on the system's driver. On the Mac, Well Dweller's runner draws from client memory ([Draws from client memory](../../../docs/reference/rendering.md#draws-from-client-memory)).
+- **Client-memory vertex arrays:** if the runner draws from client memory with a vertex array object bound, which desktop GL allows and OpenGL ES 3 does not, those draws fail on the system's driver. On the Mac, Well Dweller's runner draws from client memory ([Draws from client memory](../../../peanuts-docs/reference/rendering.md#draws-from-client-memory)).
 - **The base game 1.0.0:** not listed. Only the update's build is in the profile.
