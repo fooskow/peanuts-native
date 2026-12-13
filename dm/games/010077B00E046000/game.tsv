@@ -1,0 +1,52 @@
+# Spyro Reignited Trilogy (010077B00E046000), the base game 1.0.0 (v0). Unreal Engine 4.20 (Toys for Bob), NVN, SDK 6.4.0, Wwise.
+# Written from the survey and the shader split of the base game (peanuts-docs/development/NEW-GAME.md); the memory keys are the survey's Unreal guess (README.md, Memory).
+# Not yet booted on a device: README.md, Status.
+
+# ---- Identity ----
+title_id	010077B00E046000
+program_id	010077B00E046000
+
+# ---- App ----
+name	Spyro Reignited Trilogy
+ipa	SpyroReignitedTrilogy.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+# the base game only: no update was available to survey. Update 1.01 has other build IDs and its own shader archive (56,353 game shaders, peanuts-docs/reference/shaders.md):
+# it needs its own build row and split before it plays (a build not listed is refused)
+build	v0	1.0.0	main=a7a9245accf3d726286c5f4292f49785	subsdk0=b2bfdeddd143de2d821031fe668d097b	sdk=e29be8ad6778527aa248310d0c71a8a5
+package	v0
+shader_versions	v0
+
+# ---- Files ----
+# every module main imports from (subsdk0: NintendoSDK_movie)
+modules	main subsdk0 sdk
+romfs_marker	Falcon/Content/Paks/pakchunk0-Switch.pak
+zip_store	.mp4:.pak:.metallib
+
+# ---- Frame rate and power ----
+# The game runs at 30 fps on the Switch, paced by Unreal's rhi.SyncInterval (the rewriter finds it at main+0x68ecc58); this main registers no t.MaxFPS, so there is no engine
+# frame limit for fps_target to write. fps_limit 30 holds it there and makes 30 the active cap, so the GPU floor aims at the 33.3 ms period (vka_dev.c vka_cap_period_clamp)
+# instead of 16.7 ms: README.md, Power
+fps_limit	30
+# Handheld by default (docked stays a choice): Unreal renders for 720p, about half the pixels of docked's 1080p
+screen_mode	always	Docked is up to 1080p: sharper, but the phone runs hotter.
+option	DM_VK_GPU_FLOOR_AUTO	Adaptive GPU clock	The GPU clock follows what each frame needs instead of staying at the top. Cooler and longer battery, turn off if frames drop	live
+# a frame limit above 30, if the player picks one, holds 30 while Android reports a severe thermal status
+thermal_cap	1
+
+# ---- Memory ----
+# the survey's Unreal guess (dm/games/profile_guess.py), as Crash Bandicoot 4's profile of the same studio: the rewriter cuts Unreal's allocator region (ue_region.py)
+mem_reserve	0x1028000000
+mem_alias	0x1000000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 16 MB of system resource
+sys_resource	0x1000000
+# the NPDM declares a 39-bit address space: the Switch's 64 GB alias region, reserved without commit
+address_space	39
+
+# ---- Shader split ----
+# version 1 shader code archives in pakchunk0-Switch.pak (uepak.py archive_v1_decoded): the engine's global shaders and the game's material shaders
+shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
+shader_note	Spyro Reignited Trilogy shaders
