@@ -22,7 +22,7 @@ shader_versions	v0
 # every module main imports from (subsdk0: NintendoSDK_movie)
 modules	main subsdk0 sdk
 romfs_marker	Falcon/Content/Paks/pakchunk0-Switch.pak
-zip_store	.mp4:.pak:.metallib
+zip_store	.mp4:.pak
 
 # ---- Frame rate and power ----
 # The game runs at 30 fps on the Switch, paced by Unreal's rhi.SyncInterval (the rewriter finds it at main+0x68ecc58); this main registers no t.MaxFPS, so there is no engine
@@ -34,6 +34,10 @@ screen_mode	always	Docked is up to 1080p: sharper, but the phone runs hotter.
 option	DM_VK_GPU_FLOOR_AUTO	Adaptive GPU clock	The GPU clock follows what each frame needs instead of staying at the top. Cooler and longer battery, turn off if frames drop	live
 # a frame limit above 30, if the player picks one, holds 30 while Android reports a severe thermal status
 thermal_cap	1
+
+# ---- Replay defaults ----
+# a new profile takes the newest default gates (peanuts-docs/development/development.md, Default gates): epoch 2, DM_VK_IMG_DEAD and DM_VK_TEX_LINGER_FRESH on (fewer images kept)
+baseline	2
 
 # ---- Memory ----
 # the survey's Unreal guess (dm/games/profile_guess.py), as Crash Bandicoot 4's profile of the same studio: the rewriter cuts Unreal's allocator region (ue_region.py)

@@ -4,7 +4,13 @@
 
 The base game, 1.0.0 (v0). SDK 6.4.0. Toys for Bob, Unreal Engine 4.20 (project name `Falcon`) with NVN graphics and Wwise sound. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`.
 
-**Status: not yet booted on a device.** The tools ran on the game's files on Linux (Peanuts Native 0.2.1): the survey, the shader split (32,586 shaders, twice, the same tables), the translation of every shader into the Vulkan library (32,586 of 32,586, every module valid for `spirv-val --target-env vulkan1.3`), the rewrite of the three modules and a whole pack (`pack_android.py`, 568.9 MiB). Open: the first boot, frame times, temperature and a run on each driver.
+## Status
+
+**Not yet booted on a device.** The tools ran on the game's files on Linux (Peanuts Native 0.2.1): the survey, the shader split (32,586 shaders, twice, the same tables), the translation of every shader into the Vulkan library (32,586 of 32,586, every module valid for `spirv-val --target-env vulkan1.3`), the rewrite of the three modules and a whole pack (`pack_android.py`, 568.9 MiB). Open: the first boot, frame times, temperature and a run on each driver.
+
+## Tested on
+
+Nothing yet: no device run. The checks above ran on Linux (x86-64) with this tree's tools; the pack was not installed on a phone.
 
 ## Builds
 
