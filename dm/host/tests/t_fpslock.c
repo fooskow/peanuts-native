@@ -127,7 +127,7 @@ static void check(int which) {
     if (which & 1) assert(dm_fps_lock_engine() == engine);   // the graphics layer's present cap may ask before the first present (the acquire)
     dm_fps_lock_tick();
     assert(dm_fps_lock_engine() == engine);
-    assert(dm_fps_lock_unreal() == (which >= 8 && which <= 13 && which != 12));   // Unreal's variables found by name (8: the frame limit; 9 to 13: the present interval alone)
+    assert(dm_fps_lock_unreal() == ((which >= 8 && which <= 13 && which != 12) || which == 25));   // Unreal's variables found by name (8: the frame limit; 9 to 13: the present interval alone)   // PEANUTS: 25, with the dynamic resolution budget
     if (which == 0) {
         assert(*unity == 60 && writes == 1);
         dm_fps_lock_tick(); assert(writes == 1);
