@@ -2,11 +2,16 @@
 
 <!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
 
-The base game, 1.0.0 (v0). SDK 6.4.0. Toys for Bob, Unreal Engine 4.20 (project name `Falcon`) with NVN graphics and Wwise sound. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`.
+The base game 1.0.0 (v0) and update 1.0.1 (v65536), the version packed. SDK 6.4.0. Toys for Bob, Unreal Engine 4.20 (project name `Falcon`) with NVN graphics and Wwise sound. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`.
 
 ## Status
 
-**Not yet booted on a device.** The tools ran on the game's files on Linux (Peanuts Native 0.2.1): the survey, the shader split (32,586 shaders, twice, the same tables), the translation of every shader into the Vulkan library (32,586 of 32,586, every module valid for `spirv-val --target-env vulkan1.3`), the rewrite of the three modules and a whole pack (`pack_android.py`, 568.9 MiB). Open: the first boot, frame times, temperature and a run on each driver.
+**Not yet booted on a device.** The tools ran on the game's files on Linux (Peanuts Native 0.2.1):
+
+- 1.0.0: the survey, the shader split (32,586 shaders, twice, the same tables), the translation of every shader into the Vulkan library (32,586 of 32,586, every module valid for `spirv-val --target-env vulkan1.3`), the rewrite of the three modules and a whole pack (`pack_android.py`, 568.9 MiB).
+- 1.0.1: the rewrite of its `main`, the shader split (56,983 shaders), the translation of every one (56,983 of 56,983, 115,394 modules, every one valid for `spirv-val --target-env vulkan1.3`) and a pack of its code (`pack_android.py --no-shaders`, from the NSPs in place).
+
+Open: the first boot, frame times, temperature and a run on each driver.
 
 ## Tested on
 
@@ -14,13 +19,13 @@ Nothing yet: no device run. The checks above ran on Linux (x86-64) with this tre
 
 ## Builds
 
-| Module | Build ID |
-|---|---|
-| `main` | `a7a9245accf3d726286c5f4292f49785` |
-| `subsdk0` | `b2bfdeddd143de2d821031fe668d097b` |
-| `sdk` | `e29be8ad6778527aa248310d0c71a8a5` |
+| Module | 1.0.0 (v0) | 1.0.1 (v65536) |
+|---|---|---|
+| `main` | `a7a9245accf3d726286c5f4292f49785` | `d2775fafcf4835cbd8f3742fed923e8b` |
+| `subsdk0` | `b2bfdeddd143de2d821031fe668d097b` | the same |
+| `sdk` | `e29be8ad6778527aa248310d0c71a8a5` | the same |
 
-Only the base game was surveyed. Update 1.01 has other build IDs ([its rewrite and its shader archive](../../../peanuts-docs/reference/rewriter.md#the-same-bounds-check-on-every-path-into-the-load) were looked at upstream, without a profile): a 1.01 dump needs its own `build` row, split and tables before it can be packed.
+The update changes `main` (881 bytes longer, compressed) and the RomFS; the movie module and the SDK stay. Its `main` is the one whose [load bounds check](../../../peanuts-docs/reference/rewriter.md#the-same-bounds-check-on-every-path-into-the-load) the rewriter learned to follow; it rewrites without a `[RED]` line.
 
 ## What it needs
 
@@ -42,9 +47,13 @@ What the rewriter's engine-wide rules find in this build, without a build ID:
 - `dm/tools/sdk_patches.py`: neither SDK-wide function patch matches this SDK 6.4.0 `sdk` (the node-area cut and the 2 MB region alignment); with the 64 GB alias region the node area needs no cut.
 - `patch_nso.py --target android`: `main` 38,125 plain sites, 73 gates, 72 spin waits, 0 cuts; `subsdk0` 16 gates; `sdk` 108 gates. No `[RED]` line.
 
+1.0.1's `main` gives the same: the region, `rhi.SyncInterval` and `r.Streaming.PoolSize` at the same offsets, and the same site counts. The power rows below hold for both.
+
 ## Files and shaders
 
-RomFS: 42 files, 6.23 GB: 37 `.mp4` movies and two paks, `Falcon/Content/Paks/pakchunk0-Switch.pak` (3.1 GB, 55,759 files) and `pakchunk1-Switch.pak` (2.1 GB, 30,836 files), both pak version 7, which `dm/gfx/tools/uepak.py` reads.
+The tables ([`shader_map.tsv`](shader_map.tsv) and the rest) are 1.0.1's alone (`package` and `shader_versions` v65536): a phone's Prepare of 1.0.1 splits the same tables, so its targeted split is taken. 1.0.0's shaders are a subset of them: [`shader_optional.tsv`](shader_optional.tsv) names the 24,397 keys only 1.0.1 has, the keys a 1.0.0 dump may lack.
+
+1.0.0's RomFS: 42 files, 6.23 GB: 37 `.mp4` movies and two paks, `Falcon/Content/Paks/pakchunk0-Switch.pak` (3.1 GB, 55,759 files) and `pakchunk1-Switch.pak` (2.1 GB, 30,836 files), both pak version 7, which `dm/gfx/tools/uepak.py` reads.
 
 The shaders are in two version 1 shader code archives in `pakchunk0`, each shader one zlib stream ([Unreal Engine 4.20 shader code archives](../../../peanuts-docs/reference/shaders.md#unreal-engine-420-shader-code-archives-version-1-zlib)), read with no game decoder, so the phone's Prepare splits them too:
 
@@ -53,7 +62,18 @@ The shaders are in two version 1 shader code archives in `pakchunk0`, each shade
 | `ShaderArchive-Global-GLSL_SWITCH.ushaderbytecode` | 1,303 |
 | `ShaderArchive-Falcon-GLSL_SWITCH.ushaderbytecode` | 31,625 |
 
-The split keeps 32,586 distinct shaders (vertex 2,785, pixel 29,302, compute 463, geometry 36; global 1,285, game 31,301) and pairs each vertex shader with one cover pixel shader. Update 1.01's game archive has 56,353 shaders, a different table. The Vulkan library: 61,527 modules, 382.6 MB.
+The split keeps 32,586 distinct shaders (vertex 2,785, pixel 29,302, compute 463, geometry 36; global 1,285, game 31,301) and pairs each vertex shader with one cover pixel shader. Its Vulkan library: 61,527 modules, 382.6 MB.
+
+1.0.1's RomFS: 15.7 GB. `pakchunk0-Switch.pak` (3.3 GB, 56,006 files) and `pakchunk1-Switch.pak` (7.4 GB, 99,318 files) are cooked again, `pakchunk2-Switch.pak` (2.5 GB, 31,563 files) is new; no `_P` patch pak. The shader archives are again in `pakchunk0`:
+
+| Archive | Shaders |
+|---|---|
+| `ShaderArchive-Global-GLSL_SWITCH.ushaderbytecode` | 1,303 (the same bytes as 1.0.0's) |
+| `ShaderArchive-Falcon-GLSL_SWITCH.ushaderbytecode` | 56,353 |
+
+The split keeps 56,983 distinct shaders (vertex 3,874, pixel 52,605, compute 463, geometry 41; global 1,285, game 55,698), every one of 1.0.0's among them. Its Vulkan library: 115,394 modules, 734.8 MB.
+
+How the tables were made: a split of both versions' RomFS read through the NSPs in place (`nsp-direct.tsv`, `dm/peanuts/nsp_romfs.py`) needs more memory than the 4 GB machine had, so the split ran on the two shader code archives each version's `pakchunk0` holds, beside its `main`. That gives the full split's tables: the same split of 1.0.0's archives gave tables byte-identical to the full split of its whole RomFS above (no shader outside the archives), and the full scan of 1.0.1's RomFS found no shader in the 29 of its 145 jobs it finished (parts of `pakchunk0` and `pakchunk1`). If a phone's split of 1.0.1 still finds one, its targeted split is not taken and it scans every file, with the right tables either way.
 
 ## Power
 
@@ -68,8 +88,7 @@ Not measured: clocks, temperature and frame times (open).
 
 ## Open
 
-- The first boot on a device, the log's `PN_BUILD_ID`, and a run on Turnip and on the system driver.
+- The first boot on a device (1.0.1), the log's `PN_BUILD_ID`, and a run on Turnip and on the system driver.
 - The memory keys: the survey's guess, not checked on this game.
 - Frame times at the 30 fps limit, and temperature.
 - A smoke route (`smoke.tsv`) from the first run.
-- Update 1.01: its own build row and tables.

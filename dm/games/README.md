@@ -258,7 +258,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [SONIC X SHADOW GENERATIONS](01005EA01C0FC000/README.md) | `01005EA01C0FC000` | 1.1.0 | 17.5.3 | Hedgehog Engine 2, CRIWARE | NVN |
 | [SONIC X SHADOW GENERATIONS - Sonic Generations](01005EA01C0FC001/README.md) | `01005EA01C0FC001` | 1.1.0 (program 1) | 17.5.3 | Hedgehog Engine, CRIWARE | NVN |
 | [SPY×ANYA: Operation Memories](010089B01AB44000/README.md) | `010089B01AB44000` | 1.0.1 | 14.3.1 | Unity 2020.3.43f1 IL2CPP, CRIWARE, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
-| [Spyro Reignited Trilogy](010077B00E046000/README.md) | `010077B00E046000` | 1.0.0 (base) | 6.4.0 | Unreal Engine 4.20, Wwise | NVN <!-- PEANUTS: Peanuts-only profile --> |
+| [Spyro Reignited Trilogy](010077B00E046000/README.md) | `010077B00E046000` | 1.0.0, 1.0.1 | 6.4.0 | Unreal Engine 4.20, Wwise | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [STAR OCEAN THE SECOND STORY R](010065301A2E0000/README.md) | `010065301A2E0000` | 1.1.0 (plays on an AYN Thor, Turnip) | 15.3.2 | Unity 2021.3.22f1 IL2CPP, CRIWARE, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [STEINS;GATE RE:BOOT](01008BC024FDE000/README.md) | `01008BC024FDE000` | 1.0.3 | 20.5.17 | M2's ADV engine | NVN |
 | [Stardew Valley](0100E65002BB8000/README.md) | `0100E65002BB8000` | 1.6.15.13 | 20.5.27 | MonoGame (C# → C++ by BRUTE) | NVN |
