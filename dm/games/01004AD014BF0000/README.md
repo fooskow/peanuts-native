@@ -5,13 +5,14 @@ Switch update 1.4.1 (`v458752`) over the base game (`v0`), SDK 13.3.2. SEGA / So
 
 ## Status
 
-Provisional. On an AYN Thor with Turnip, the game builds on the phone, boots and plays: Cyber Space 1-1 with correct lighting, at the game's own 30 fps (30.4 fps presented, 32.8 ms a frame, the GPU busy 7.7 ms p50 / 8.1 ms p90). The profile offers no frame rate caps: game speed and other caps were not measured, nor was the memory peak.
+Provisional. On an AYN Thor the game builds on the phone, boots and plays at its own 30 fps. Use **Turnip 27.0.0-R2**: it played the open zone for 30 minutes with no crash. Turnip T30 hangs the GPU in the open zone, and Qualcomm's own driver leaves the terrain out (Open). On T30, Cyber Space 1-1 drew with correct lighting (30.4 fps presented, 32.8 ms a frame, the GPU busy 7.7 ms p50 / 8.1 ms p90). The profile offers no frame rate caps; game speed was not measured.
 
 ## Tested on
 
 - AYN Thor: Qualcomm QCS8550 (Adreno 740), 14.9 GiB of reported RAM, Android 13.
-- Turnip: PurpleVK T30 (26.3.0-devel, `git-62ac221a33`, driver `0x6802063`). Boot, the title screen, Cyber Space 1-1.
-- Qualcomm's own driver: not tested.
+- Turnip 27.0.0-R2 (Mesa 27.0.0-devel, `git-2648b2059f`): 30 minutes in the open zone (Kronos Island), 54,905 frames, no crash and no GPU hang. 30.4 fps median over five-second windows, lowest window 15.2 fps. PSS peak 3,071 MiB. The build was dev `3476a7839` + #1679 + this profile + a hang trace diagnostic. The smoke route passed on `bcdcf7631` (dev `d5d0f9c63` + #1679 + this profile), at 30.4 fps, p95 35.4 ms.
+- Turnip PurpleVK T30 (26.3.0-devel, `git-62ac221a33`, driver `0x6802063`): boot, the title screen and Cyber Space 1-1. In the open zone the GPU hung in four runs of four (Open).
+- Qualcomm's own driver: a short run only; the terrain was missing (Open).
 
 ## Builds
 
@@ -41,7 +42,9 @@ Both splits were run with the current `shader_split.py`: their tables (`shader_m
 
 ## Open
 
-- Game speed and frame times at each cap the profile could offer, and the memory peak.
+- Turnip T30 hangs the GPU in the open zone, four runs of four (frames 13,685 to 29,685). Each time it stops in compute shader `a0bcb141d5c829ec` (groups 512,1,1) and the kernel reports `gpu timeout`, with no page fault. Its inputs look complete and harmless, and three builds of the shader hang the same way. It looks like a T30 driver problem; use Turnip 27.0.0-R2.
+- Qualcomm's own driver leaves the open zone's terrain out. Not looked into.
+- Game speed against a stopwatch, and frame times at each cap the profile could offer.
+- A Cyber Space stage on Turnip 27.0.0-R2.
 - The pipeline keys of a fresh-cache run per driver for the prewarm seed.
-- Qualcomm's own driver.
 - The base game alone (`v0`).
