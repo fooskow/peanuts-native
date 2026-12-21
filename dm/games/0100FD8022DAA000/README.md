@@ -50,6 +50,12 @@ Mac repro of both: `DM_OE_SCRIPT=bg=1@20,bg=0@25`. The game froze after switchin
 
 - The base game in hand fails the hash check on `data/texture_replace/MarioGalaxy.hix` and `MarioGalaxy_Sub.har`; it was packed with those files kept as read.
 
+## Android (the fork)
+
+- **Guest Vulkan, no shader library** (`guest_vulkan` row, update 1.4.0 main `4c4513d976582b4a`): the game's own Vulkan calls go to the phone's driver, as on the Mac route the `vk_capture.tsv` table comes from. The base game's main is refused with the guest-Vulkan-only message: update the game first.
+- **Power:** `fps_limit 60` is the game's own rate, and the cap: the Wii layer runs its logic once per frame, so a lower cap would slow the game down rather than save power. With guest Vulkan there is no host GPU device, so the GPU floor (`DM_VK_GPU_FLOOR_*`) does not apply and the phone's own DCVS sets the clock; nothing in the profile holds the GPU up.
+- **Dual-screen companion:** `peanuts/companions/smg2` (the observatory: galaxy and mission, star chart, ledger, counters, and a trackpad for the Star Pointer on the second screen). The trackpad is a host feature the companion turns on: [the companion's README](../../../peanuts/companions/smg2/README.md).
+
 ## Mac routes
 
 - From a fresh save, `DM_KEYS="f1600:A,f2000:T0.268x0.579,f2400:T0.641x0.778,f2800:T0.128x0.426,f3200:T0.641x0.778,f3600:T0.659x0.366,f4000:T0.8125x0.889,f4500:A*6/300,f6000:LRight+A~1.2*200/100,f6050:Y*200/100"` creates file 1 (Mario icon, Regular Mode), plays the opening and walks the first storybook stage to the spin tutorial and on (about frame 11,000). `DM_KEYS` runs its steps one after another, so a hold blocks the steps after it: walking and jumping go in one step (`LRight+A`).
@@ -65,6 +71,8 @@ General host changes first needed here; each applies to every game:
 - **A yield whose callee-saved registers moved counts as progress** (`thr_yield`; this game's poll keeps them): [Yields that make progress return at once](../../../peanuts-docs/reference/threads.md#yields-that-make-progress-return-at-once-thr_yield).
 
 ## Open
+
+- Android: not yet run on a device. To check on the AYN Thor: boot to the first galaxy, frame rate and temperature over a few minutes, the companion's star flags against the game's own star list (the companion's `stage '...' scenario` log lines), and the trackpad's pointer.
 
 - GX points and lines (the geometry shaders) are not translated; the player README lists one-pixel point and line effects as a known issue.
 - `game.tsv` says values marked "Galaxy's" are not measured for this game; none of its rows is marked so.

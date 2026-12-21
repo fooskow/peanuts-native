@@ -25,6 +25,22 @@ shader_versions	v393216
 # ---- Graphics ----
 # main imports Vulkan, not NVN: the host's Vulkan layer (dm/gfx/vk/hle_vk.m). Hagi generates its GX shaders as SPIR-V at run time, and the RomFS has no SPIR-V file,
 # so the NSP script captures them by booting the game on the Mac (vk_capture.tsv lists the keys); vk_shaders.py translates the capture
+# Android (the fork): the guest's Vulkan goes straight to the phone's loader and driver (dm/gfx/vk_android/vka_guest.c, DM_GUEST_VULKAN), as Hades': the SPIR-V Hagi
+# generates at run time is the driver's input as it is, so the pack needs no shader library and no capture. guest_vulkan <main build>: the launcher and
+# pack_android.py allow that path only for this build (1.4.0)
+guest_vulkan	4c4513d976582b4a7a766401a8ea6dbf
+
+# ---- Frame rate and power (Android, the fork) ----
+# 60 fps, the Switch's rate, as Hades: the guest's own vkQueuePresentKHR waits for the host's frame limit (hle_fpslock.c). The Wii game steps once per frame (its VI
+# retrace), so a lower limit would slow the game itself: no 30 fps choice and no thermal_cap. With guest Vulkan the host has no Vulkan device of its own, so its GPU clock
+# floor (DM_VK_GPU_FLOOR*) does not apply: the phone's own DCVS sets the GPU clock, which is what keeps it low when the frame is light
+fps_limit	60
+# handheld already (op_mode handheld above, for the touch-screen pointer): handheld renders fewer pixels than docked, the cooler of the two
+
+# ---- Replay defaults ----
+# a new Android profile takes the newest default gates (peanuts-docs/development/development.md, Default gates): epoch 3. They are the NVN replay's: with guest Vulkan
+# they change nothing here, the row only keeps the profile current
+baseline	3
 
 # ---- Files ----
 # load order as on Horizon: main, subsdk*, sdk; subsdk1–4 (GLSLC, nn::pcm, NVIDIA's OpenGL and Vulkan drivers) are replaced by the host's Vulkan layer and not loaded
