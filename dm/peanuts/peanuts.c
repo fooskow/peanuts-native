@@ -779,6 +779,9 @@ void peanuts_lifecycle(int suspended) {   // android/input_android.c suspend_app
     if (g_rt) pn_rt_lifecycle(g_rt, suspended);   // the mailbox epoch moves on at both, as on Eden
 }
 
+static void tp_value(const char *name, int64_t v);   // PEANUTS (fork): the trackpad's host values (below, by nxhost_peanuts_touch)
+static int tp_query(const char *name, int64_t *v);
+
 static void rt_start(void) {
     module_t *m = module_named("main");
     if (!m) { atomic_store(&g_rt_state, 2); return; }   // no "main" module loaded yet when g_nmod turned positive: rt_tick never retries (g_rt_tried), so the state must resolve here too

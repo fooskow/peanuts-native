@@ -239,7 +239,7 @@ $(B)/t_heap_size: t_heap_size.c ../hle_svc.c ../dm.h $(GAME_H) | $(B)
 heap_size: $(B)/t_heap_size
 	$(B)/t_heap_size
 $(B)/t_touch: t_touch.c ../hle_touch.c ../front.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_touch.c ../hle_touch.c
+	$(CLANG) -O1 -Wno-unused-function -I.. $(GINC) -o $@ t_touch.c ../hle_touch.c -lm
 $(B)/t_touch_hist: t_touch_hist.c ../hle_touch.c ../front.h ../dm.h $(GAME_H) | $(B)   # PEANUTS: hle_touch.c touch_history
 	$(CLANG) -O1 -Wall -Wno-unused-function -I.. $(GINC) -o $@ t_touch_hist.c ../hle_touch.c
 $(B)/t_gesture: t_gesture.c ../hle_touch.c ../front.h ../dm.h $(GAME_H) | $(B)
