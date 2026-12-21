@@ -149,6 +149,22 @@ int main(void) {
         self.assertIn('WRAPPED_FP(vkCreateShaderModule, , , )', src)
         self.assertIn('"vkDestroyShaderModule")) return na_real_vkDestroyShaderModule ? (void *)vin_destroy_module', src)
 
+    def test_descriptor_arrays_nonuniform(self):
+        # PEANUTS (fork): DM_VK_GUEST_NONUNIFORM=1 decorates descriptor arrays read at a per-invocation index (vka_nonuniform.c) in every module the
+        # guest creates, and the device gets the descriptor-indexing features; a refused module or device falls back to the game's own
+        root = Path(__file__).resolve().parents[3]
+        src = (root / 'dm/gfx/vk_android/vka_guest.c').read_text()
+        self.assertIn('nwds = vka_spv_nonuniform(ci->pCode, ci->codeSize / 4, &on, &sites, &kinds, err, sizeof err);', src)
+        self.assertIn('ci = orig; FP_IN; r = fpreal_vkCreateShaderModule(d, ci, NULL, out); FP_OUT;', src)
+        self.assertIn('if (nu_on()) r = nu_create_device(p, ci, out, &done);', src)
+        self.assertIn('if (!done) { FP_IN; r = fpreal_vkCreateDevice(p, ci, NULL, out); FP_OUT; }', src)
+        self.assertIn('if (v12) *v12 = keep12;', src)   # the game's own struct put back
+        nu = (root / 'dm/gfx/vk_android/vka_nonuniform.c').read_text()
+        self.assertIn('if (kind[a[2]] && len >= 5 && a[3] < bound && !isconst[a[3]])', nu)   # only a non-constant first index
+        self.assertIn('version < 0x10500', nu)   # the extension below SPIR-V 1.5
+        game = (root / 'dm/games/0100FD8022DAA000/game.tsv').read_text()
+        self.assertIn('recommend\tany\toption.DM_VK_GUEST_NONUNIFORM=on', game)
+
     def test_swapchain_minimum_for_the_guest(self):
         # The guest is told a minimum of at most 3 images (Android 15 and later surfaces say 4), gets its images in turn, and each present
         # goes to the Android image its acquire took: an Android swapchain with more images never hands the guest an index past its own.

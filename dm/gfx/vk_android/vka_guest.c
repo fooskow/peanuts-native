@@ -7,6 +7,7 @@
 #include "vka_guest_crop.h"
 #include "game_profile.h"
 #include "vka_vin_bytes.h"
+#include "vka_nonuniform.h"
 #include <dlfcn.h>
 
 static void *loader;
@@ -47,6 +48,18 @@ static VkResult fp_vkCreateGraphicsPipelines(VkDevice d, VkPipelineCache c, uint
             else { free(fix[i]); fix[i] = NULL; }
         }
     }
+    // PEANUTS (fork): the first few pipelines' vertex inputs, as the game made them (what a spike or a garbage vertex would start from)
+    static atomic_int shown;
+    for (uint32_t i = 0; i < n; i++) {
+        const VkPipelineVertexInputStateCreateInfo *vi = ci[i].pVertexInputState;
+        if (!vi || !vi->vertexAttributeDescriptionCount || atomic_load(&shown) >= 8 || atomic_fetch_add(&shown, 1) >= 8) continue;
+        char line[900]; int L = snprintf(line, sizeof line, "guest pipeline vertex input:");
+        for (uint32_t b = 0; b < vi->vertexBindingDescriptionCount && L < 800; b++)
+            L += snprintf(line + L, sizeof line - (size_t)L, " binding %u stride %u%s;", vi->pVertexBindingDescriptions[b].binding, vi->pVertexBindingDescriptions[b].stride, vi->pVertexBindingDescriptions[b].inputRate ? " per instance" : "");
+        for (uint32_t k = 0; k < vi->vertexAttributeDescriptionCount && L < 860; k++)
+            L += snprintf(line + L, sizeof line - (size_t)L, " L%u f%d +%u b%u", vi->pVertexAttributeDescriptions[k].location, vi->pVertexAttributeDescriptions[k].format, vi->pVertexAttributeDescriptions[k].offset, vi->pVertexAttributeDescriptions[k].binding);
+        VLOG("%s", line);
+    }
     FP_IN; VkResult r = compile_pipelines(d, c, n, any ? cp : ci, NULL, out); FP_OUT;
     if (fix) for (uint32_t i = 0; i < n; i++) if (fix[i]) { vin_done(d, fix[i]); free(fix[i]); }
     free(fix); free(cp);
@@ -71,9 +84,39 @@ GUEST_FP(FP_WRAP)
 static PFN_vkCreateShaderModule fpreal_vkCreateShaderModule;
 static void vin_keep(VkShaderModule m, const VkShaderModuleCreateInfo *ci);
 static VkResult fp_vkCreateShaderModule(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out) __attribute__((used));
+// PEANUTS (fork): and, with DM_VK_GUEST_NONUNIFORM=1, decorates the module's descriptor arrays read at a per-invocation index NonUniform (vka_nonuniform.h)
+static int nu_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("DM_VK_GUEST_NONUNIFORM"); on = e && *e && *e != '0'; }
+    return on;
+}
+static const char *spv_stage(const uint32_t *w, size_t n) {   // the first entry point's stage, for the log
+    static const char *names[] = {"vertex", "tessellation control", "tessellation evaluation", "geometry", "fragment", "compute"};
+    for (size_t i = 5; i < n;) { uint32_t op = w[i] & 0xffff, len = w[i] >> 16; if (!len) break; if (op == 15 && i + 1 < n) return w[i + 1] < 6 ? names[w[i + 1]] : "other"; if (op == 54) break; i += len; }
+    return "?";
+}
 static VkResult fp_vkCreateShaderModule(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out) {
-    (void)a; FP_IN; VkResult r = fpreal_vkCreateShaderModule(d, ci, NULL, out); FP_OUT;
+    (void)a;
+    VkShaderModuleCreateInfo mci; uint32_t *nwds = NULL; const VkShaderModuleCreateInfo *orig = ci;
+    if (nu_on() && ci && ci->pCode && ci->codeSize >= 20) {
+        size_t on = 0; int sites = 0, kinds = 0; char err[160];
+        nwds = vka_spv_nonuniform(ci->pCode, ci->codeSize / 4, &on, &sites, &kinds, err, sizeof err);
+        if (nwds) {
+            mci = *ci; mci.codeSize = on * 4; mci.pCode = nwds; ci = &mci;
+            static atomic_ullong mods; unsigned long long m = atomic_fetch_add(&mods, 1) + 1;
+            if (m <= 6) VLOG("guest descriptor arrays: a %s module reads %d array(s) of%s%s%s%s at a per-invocation index: decorated NonUniform", spv_stage(nwds, on), sites,
+                             kinds & VKA_NU_UBO ? " uniform buffers" : "", kinds & VKA_NU_SSBO ? " storage buffers" : "", kinds & VKA_NU_SAMPLED ? " textures" : "",
+                             kinds & VKA_NU_STORAGE_IMAGE ? " storage images" : "");
+            else if ((m & (m - 1)) == 0) VLOG("guest descriptor arrays: %llu modules decorated NonUniform so far", m);
+        } else if (err[0]) { static int told; if (told++ < 4) VRED("guest descriptor arrays: a module could not be read (%s): left as the game made it", err); }
+    }
+    FP_IN; VkResult r = fpreal_vkCreateShaderModule(d, ci, NULL, out); FP_OUT;
+    if (r != VK_SUCCESS && nwds) {   // the driver refused the decorated module: the game's own
+        VRED("guest descriptor arrays: the driver refused a decorated module (%d): the game's own instead", r);
+        ci = orig; FP_IN; r = fpreal_vkCreateShaderModule(d, ci, NULL, out); FP_OUT;
+    }
     if (r == VK_SUCCESS) vin_keep(*out, ci);
+    free(nwds);
     return r;
 }
 GUEST_BIGSTACK(fp_vkCreateShaderModule)
@@ -99,8 +142,73 @@ GUEST_BIGSTACK(fp_vkQueueWaitIdle)
 static PFN_vkCreateDevice fpreal_vkCreateDevice;
 static VkPhysicalDevice last_physical; static VkDevice last_device;
 static VkResult fp_vkCreateDevice(VkPhysicalDevice p, const VkDeviceCreateInfo *ci, const VkAllocationCallbacks *a, VkDevice *out) __attribute__((used));
+// PEANUTS (fork): with DM_VK_GUEST_NONUNIFORM=1 the device also allows descriptor arrays read at a per-invocation index (the decorated modules above): the
+// descriptor-indexing features the driver has, set in the game's own Vulkan 1.2 or descriptor-indexing features struct if it chains one (put back after),
+// else in one of ours with VK_EXT_descriptor_indexing. A device refused that way is created again as the game asked
+static int has_ext(const VkDeviceCreateInfo *ci, const char *name) {
+    for (uint32_t i = 0; i < ci->enabledExtensionCount; i++) if (ci->ppEnabledExtensionNames[i] && !strcmp(ci->ppEnabledExtensionNames[i], name)) return 1;
+    return 0;
+}
+static VkResult nu_create_device(VkPhysicalDevice p, const VkDeviceCreateInfo *ci, VkDevice *out, int *done) {
+    *done = 0;
+    PFN_vkGetPhysicalDeviceFeatures2 gf2 = (PFN_vkGetPhysicalDeviceFeatures2)dlsym(loader, "vkGetPhysicalDeviceFeatures2");
+    PFN_vkEnumerateDeviceExtensionProperties ede = (PFN_vkEnumerateDeviceExtensionProperties)dlsym(loader, "vkEnumerateDeviceExtensionProperties");
+    if (!gf2 || !ede || !ci) return VK_SUCCESS;
+    VkPhysicalDeviceDescriptorIndexingFeatures sup = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
+    VkPhysicalDeviceFeatures2 f2 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &sup};
+    gf2(p, &f2);
+    VLOG("guest vkCreateDevice: per-invocation descriptor indices: uniform buffers %s, storage buffers %s, textures %s, storage images %s (the driver)",
+         sup.shaderUniformBufferArrayNonUniformIndexing ? "yes" : "no", sup.shaderStorageBufferArrayNonUniformIndexing ? "yes" : "no",
+         sup.shaderSampledImageArrayNonUniformIndexing ? "yes" : "no", sup.shaderStorageImageArrayNonUniformIndexing ? "yes" : "no");
+    if (!sup.shaderUniformBufferArrayNonUniformIndexing && !sup.shaderSampledImageArrayNonUniformIndexing && !sup.shaderStorageBufferArrayNonUniformIndexing) return VK_SUCCESS;
+    // the game's own struct, if any
+    VkPhysicalDeviceVulkan12Features *v12 = NULL; VkPhysicalDeviceDescriptorIndexingFeatures *di = NULL;
+    for (VkBaseOutStructure *s = (VkBaseOutStructure *)ci->pNext; s; s = s->pNext) {
+        if (s->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES) v12 = (VkPhysicalDeviceVulkan12Features *)s;
+        else if (s->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES) di = (VkPhysicalDeviceDescriptorIndexingFeatures *)s;
+    }
+#define NU_FIELDS(X) X(shaderUniformBufferArrayNonUniformIndexing) X(shaderSampledImageArrayNonUniformIndexing) X(shaderStorageBufferArrayNonUniformIndexing) \
+    X(shaderStorageImageArrayNonUniformIndexing) X(shaderUniformTexelBufferArrayNonUniformIndexing) X(shaderStorageTexelBufferArrayNonUniformIndexing)
+    VkDeviceCreateInfo c2 = *ci; VkPhysicalDeviceDescriptorIndexingFeatures add = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
+    VkPhysicalDeviceVulkan12Features keep12; VkPhysicalDeviceDescriptorIndexingFeatures keepdi; memset(&keep12, 0, sizeof keep12); memset(&keepdi, 0, sizeof keepdi);
+    const char *names[80]; int extra = 0;
+    if (v12) { keep12 = *v12;
+#define SET(f) if (sup.f) v12->f = VK_TRUE;
+        NU_FIELDS(SET)
+#undef SET
+    } else if (di) { keepdi = *di;
+#define SET(f) if (sup.f) di->f = VK_TRUE;
+        NU_FIELDS(SET)
+#undef SET
+    } else {
+#define SET(f) add.f = sup.f;
+        NU_FIELDS(SET)
+#undef SET
+        add.pNext = (void *)ci->pNext; c2.pNext = &add;
+        if (ci->enabledExtensionCount > 70) return VK_SUCCESS;
+        uint32_t n = 0; ede(p, NULL, &n, NULL);
+        VkExtensionProperties *props = n ? calloc(n, sizeof *props) : NULL;
+        int have_di = 0, have_m3 = 0;
+        if (props && ede(p, NULL, &n, props) >= 0) for (uint32_t i = 0; i < n; i++) { have_di |= !strcmp(props[i].extensionName, "VK_EXT_descriptor_indexing"); have_m3 |= !strcmp(props[i].extensionName, "VK_KHR_maintenance3"); }
+        free(props);
+        for (uint32_t i = 0; i < ci->enabledExtensionCount; i++) names[i] = ci->ppEnabledExtensionNames[i];
+        uint32_t ne = ci->enabledExtensionCount;
+        if (have_di && !has_ext(ci, "VK_EXT_descriptor_indexing")) { names[ne++] = "VK_EXT_descriptor_indexing"; extra++; }
+        if (have_di && have_m3 && !has_ext(ci, "VK_KHR_maintenance3")) { names[ne++] = "VK_KHR_maintenance3"; extra++; }
+        c2.enabledExtensionCount = ne; c2.ppEnabledExtensionNames = names;
+    }
+#undef NU_FIELDS
+    FP_IN; VkResult r = fpreal_vkCreateDevice(p, &c2, NULL, out); FP_OUT;
+    if (v12) *v12 = keep12;
+    if (di) *di = keepdi;
+    if (r == VK_SUCCESS) { *done = 1; VLOG("guest vkCreateDevice: per-invocation descriptor indices allowed (%s, %d extension(s) added)", v12 ? "the game's Vulkan 1.2 features" : di ? "the game's descriptor-indexing features" : "VK_EXT_descriptor_indexing", extra); }
+    else VRED("guest vkCreateDevice with per-invocation descriptor indices: %d: created as the game asked", r);
+    return r;
+}
 static VkResult fp_vkCreateDevice(VkPhysicalDevice p, const VkDeviceCreateInfo *ci, const VkAllocationCallbacks *a, VkDevice *out) {
-    FP_IN; VkResult r = fpreal_vkCreateDevice(p, ci, NULL, out); FP_OUT;
+    int done = 0; VkResult r = VK_SUCCESS;
+    if (nu_on()) r = nu_create_device(p, ci, out, &done);
+    if (!done) { FP_IN; r = fpreal_vkCreateDevice(p, ci, NULL, out); FP_OUT; }
     VLOG("guest vkCreateDevice: %d (%u queue families, %u extensions)", r, ci ? ci->queueCreateInfoCount : 0, ci ? ci->enabledExtensionCount : 0);
     if (r == VK_SUCCESS) { last_physical = p; last_device = *out; }
     return r;

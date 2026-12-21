@@ -37,7 +37,7 @@ jobs:
   host-tests:
     # the host builds only for Android arm64 now (dm/host/plat/plat.h, upstream 0.2): the tests are built with the NDK's clang for aarch64-linux-android, linked
     # statically, and run under qemu's user-mode emulation on a Linux runner (the macOS job could no longer build them, and its runners often never started)
-    name: Host unit tests t_fpslock (Crash Bandicoot 4's profile), t_touch and t_vin_bytes
+    name: Host unit tests t_fpslock (Crash Bandicoot 4's profile), t_touch, t_vin_bytes and t_nonuniform
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -76,6 +76,19 @@ jobs:
             /tmp/t_vin_bytes /tmp/vin_$env.spv /tmp/vin_${env}_out.spv 0:87 2:98 3:82 4:83 5:71
             spirv-val --target-env $env /tmp/vin_${env}_out.spv
             spirv-dis /tmp/vin_${env}_out.spv | grep -c "OpDecorate.*Location" 
+          done
+          # descriptor arrays read at a per-invocation index decorated NonUniform (dm/gfx/vk_android/vka_nonuniform.c, guest Vulkan): the built-in module, then a
+          # glslang vertex module reading an array of uniform buffers at an input's index (as Super Mario Galaxy 2's Wii layer reads its matrices), checked by spirv-val
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -o /tmp/t_nonuniform dm/host/tests/t_nonuniform.c dm/gfx/vk_android/vka_nonuniform.c
+          /tmp/t_nonuniform
+          printf '%s\n' '#version 450' 'layout(set=0, binding=0) uniform M { vec4 r[64]; } m[4];' 'layout(set=0, binding=1) uniform sampler2D t[8];' \
+            'layout(location=0) in uint idx;' 'layout(location=1) in vec3 pos;' 'layout(location=0) out vec4 o;' \
+            'void main() { uint b = idx >> 6, w = idx & 63u; gl_Position = vec4(dot(m[b].r[w].xyz, pos), dot(m[b].r[w+1u].xyz, pos), dot(m[b].r[w+2u].xyz, pos), 1.0);' \
+            '  o = textureLod(t[2], pos.xy, 0.0) + m[0].r[0]; }' > /tmp/nu.vert
+          for env in vulkan1.0 vulkan1.2 vulkan1.3; do
+            glslangValidator -V --target-env $env -o /tmp/nu_$env.spv /tmp/nu.vert > /dev/null
+            /tmp/t_nonuniform /tmp/nu_$env.spv /tmp/nu_${env}_out.spv 3
+            spirv-val --target-env $env /tmp/nu_${env}_out.spv
           done
           echo "host tests passed"
 
