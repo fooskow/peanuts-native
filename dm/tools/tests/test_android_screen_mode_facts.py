@@ -30,8 +30,14 @@ OLD_NEED_FONTS = {'01008CF01BAAC000', '01006B601380E000'}
 # Games whose profiles gained these keys after the move (the old lists plus these are what the profiles hold now)
 ADDED_FREE = {'0100D9F01D474000'}   # Rhythm Heaven Groove: docked is the player's choice (#1558)
 ADDED_NOTES = {'0100D9F01D474000': 'Docked: the game may ask for a TV latency check first (press A on every fourth beat).'}
+# the fork's profiles, handheld by default for heat and battery (each game note, Power): Crash Bandicoot 4, Spyro Reignited Trilogy, Sonic Frontiers, Rayman Legends
+_UP_TO = 'Docked is up to 1080p: sharper, but the phone runs hotter.'
+_MORE = 'Docked renders more pixels: sharper, but the phone runs hotter.'
+ADDED_PREFER_HANDHELD = {'010073401175E000', '010077B00E046000', '01004AD014BF0000', '01005FF002E2A000'}
+ADDED_NOTES.update({'010073401175E000': _UP_TO, '010077B00E046000': _UP_TO, '01004AD014BF0000': _MORE, '01005FF002E2A000': _MORE})
 OLD_FREE = OLD_FREE | ADDED_FREE
 OLD_NOTES = {**OLD_NOTES, **ADDED_NOTES}
+OLD_PREFER_HANDHELD = OLD_PREFER_HANDHELD | ADDED_PREFER_HANDHELD
 
 STUB = '''package dev.nxnative.android;
 public final class BuildConfig {
