@@ -66,6 +66,7 @@ Played docked first, the game ran at about 60 °C on the AYN Thor Max, warm enou
 
 ## Open
 
+- `baseline 3` (the newest default gates, taken with the fork's merge of 0.2.2.1): the runs above were at baseline 0; not yet run on a device at 3. Back to 0 by deleting the row if a texture or a frame comes out wrong.
 - The pipeline list (`pso_manifest.tsv` is empty) and a run on the system driver; the phone runs so far were on Turnip.
 - The memory layout is the guess. With the allocator cut and the node area cut, the compact layout of the other Unreal 4 profiles (`mem_reserve 0xF0000000`, `mem_alias 0xC8000000`: [DRAGON QUEST III HD-2D Remake](../01003E601E324000/README.md)) may hold it; how far the engine region is mapped has not been measured.
 - Power: temperature, GPU clock and frame times on the AYN Thor Max, handheld against docked and Adaptive GPU clock on against off, on Turnip and the system driver.

@@ -38,8 +38,10 @@ option	DM_VK_GPU_FLOOR_AUTO	Adaptive GPU clock	The GPU clock follows what each f
 thermal_cap	1
 
 # ---- Replay defaults ----
-# a new profile takes the newest default gates (peanuts-docs/development/development.md, Default gates): epoch 2, DM_VK_IMG_DEAD and DM_VK_TEX_LINGER_FRESH on (fewer images kept)
-baseline	2
+# the newest default gates (peanuts-docs/development/development.md, Default gates): epoch 3. Epoch 1-2: DM_VK_IMG_DECL_REMAKE, DM_VK_IMG_DEAD and DM_VK_TEX_LINGER_FRESH (fewer
+# images kept); epoch 3: DM_VK_IMG_GPU_ONCE, DM_VK_REUP_SAME and DM_VK_UB_INC (less CPU work per frame: same-bytes texture re-uploads skipped, incremental uniform-buffer shadows).
+# Taken with the fork's merge of 0.2.2.1 (each gate retires, so becomes every game's default, in January 2027); not yet run on a device with these defaults (README.md, Open)
+baseline	3
 
 # ---- Memory ----
 # the survey's Unreal guess (dm/games/profile_guess.py), as Crash Bandicoot 4's profile of the same studio: the rewriter cuts Unreal's allocator region (ue_region.py)

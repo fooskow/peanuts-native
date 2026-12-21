@@ -50,6 +50,12 @@ recommend	any	option.DM_VK_GPU_FLOOR_AUTO=on
 # moderate or below; the in-game panel and the stats page say so. Before the phone's own throttle halves the clocks at a frame rate the GPU cannot keep (README.md, Power)
 thermal_cap	1
 
+# ---- Replay defaults ----
+# the newest default gates (peanuts-docs/development/development.md, Default gates): epoch 3. Epoch 1-2: DM_VK_IMG_DECL_REMAKE, DM_VK_IMG_DEAD and DM_VK_TEX_LINGER_FRESH (fewer
+# images kept); epoch 3: DM_VK_IMG_GPU_ONCE, DM_VK_REUP_SAME and DM_VK_UB_INC (less CPU work per frame: same-bytes texture re-uploads skipped, incremental uniform-buffer shadows).
+# Taken with the fork's merge of 0.2.2.1 (each gate retires, so becomes every game's default, in January 2027); not yet run on a device with these defaults (README.md, Open)
+baseline	3
+
 # ---- Memory ----
 # Unreal: nninitStartup reserves a 62 GB address region and its FMallocBinned3 takes 37 GB of it, so a 64 GB alias region for the bring-up on the Mac. The rewriter cuts the allocator in any Unreal 4 / 5 main (dm/tools/ue_malloc.py) and gives the region what the alias region has room for (dm/tools/ue_region.py), so an iPhone takes a smaller guest block, as Octopath Traveler 0's profile (docs/reference/memory.md)
 mem_reserve	0x1028000000

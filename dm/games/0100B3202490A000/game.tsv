@@ -28,6 +28,12 @@ romfs_marker	audiogroup4.dat
 # game.win is the runner's data file, .dat the audio banks and .mp4 the attract movies; none compresses
 zip_store	.dat:.mp4:.png:.win:.metallib
 
+# ---- Replay defaults ----
+# the newest default gates (peanuts-docs/development/development.md, Default gates): epoch 3. Epoch 1-2: DM_VK_IMG_DECL_REMAKE, DM_VK_IMG_DEAD and DM_VK_TEX_LINGER_FRESH (fewer
+# images kept); epoch 3: DM_VK_IMG_GPU_ONCE, DM_VK_REUP_SAME and DM_VK_UB_INC (less CPU work per frame: same-bytes texture re-uploads skipped, incremental uniform-buffer shadows).
+# Taken with the fork's merge of 0.2.2.1 (each gate retires, so becomes every game's default, in January 2027); not yet run on a device with these defaults (README.md, Open)
+baseline	3
+
 # ---- Memory ----
 # main sets a heap of at most the pool − 64 MB: a 3328 MB heap region. The rewritten modules take about 55 MB, under the default 64 MB: no mem_used
 mem_reserve	0x100000000

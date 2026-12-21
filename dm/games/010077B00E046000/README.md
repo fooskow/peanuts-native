@@ -88,6 +88,7 @@ Not measured: clocks, temperature and frame times (open).
 
 ## Open
 
+- `baseline 3` (the newest default gates, taken with the fork's merge of 0.2.2.1): not yet run on a device with these defaults.
 - The first boot on a device (1.0.1), the log's `PN_BUILD_ID`, and a run on Turnip and on the system driver.
 - The memory keys: the survey's guess, not checked on this game.
 - Frame times at the 30 fps limit, and temperature.

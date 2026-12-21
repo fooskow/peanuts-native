@@ -38,6 +38,7 @@ The cost is in the game's own size: 1920x1080 docked (the launcher's default) an
 
 ## Open
 
+- **`baseline 3`** (the newest default gates, taken with the fork's merge of 0.2.2.1): the runs above were at baseline 0; the gates are the Vulkan replay's texture cache and uniform buffers, which this GL game uses little. Not yet run on a device at 3.
 - **A run on the phone:** the boot, the window surface and its size, the first room, the attract movies (nn::movie into GL textures), sound, saves, and the frame rate and temperature.
 - **Client-memory vertex arrays:** if the runner draws from client memory with a vertex array object bound, which desktop GL allows and OpenGL ES 3 does not, those draws fail on the system's driver. On the Mac, Well Dweller's runner draws from client memory ([Draws from client memory](../../../peanuts-docs/reference/rendering.md#draws-from-client-memory)).
 - **The base game 1.0.0:** not listed. Only the update's build is in the profile.

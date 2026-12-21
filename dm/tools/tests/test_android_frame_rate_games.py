@@ -390,7 +390,7 @@ EXPECTED = {
     '0100BC60099FE000': ('Iconoclasts', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '010027F017B12000': ('Inscryption', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100B1F023E08000': ('Is This Seat Taken?', 'target', '-', 'own', 'own', 'own', '60', '-'),
-    '010073401175E000': ("Crash Bandicoot 4: It's About Time", 'target', '-', 'own', 'own', 'own', '60', '-'),
+    '010073401175E000': ("Crash Bandicoot 4: It's About Time", 'target', '-', 'own', 'own', 'own', 'profile 60', '-'),   # PEANUTS (fork): the fork's profile (fps_target 60), not upstream's provisional one
     '010076801929A000': ('Story of Seasons: A Wonderful Life', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '010061D00DB74000': ('Ori and the Blind Forest: Definitive Edition', 'target', '-', 'own', 'own', 'own', '60', '-'),
     # Eleven profiles already on dev put on the 0.2.0 release list (owner, 2026-12-10): pins as the harness computes them
