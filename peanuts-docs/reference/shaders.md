@@ -231,6 +231,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** `shader_split.py` reads a file that starts with `PH3ARCV\0` by its index (`p3a_shaders`), decodes only the members whose name ends in `.nvn`, and takes their GLSLC outputs; the other members (models, textures, voices) are not read. The reader believes no size in the file: the index (at most 128 MiB) and each member (at most 64 MiB, after the index and the dictionary) must lie inside the file, the decoded size must be the declared one, and a zstd frame must end exactly. A named member that fails is an unreadable file, like any file no reader can read (`scan_file`). `dm/tools/tests/test_split_p3a.py` covers an LZ4 member and a truncated one with synthetic bytes.
 - **Found on:** Trails beyond the Horizon 1.0.6 (`01007B102141A000`): `asset_shader.p3a` is 456,902,689 bytes, 37,619 LZ4 members named `.nvn`; 18 → 10,320 shaders (8,796 pixel, 1,488 vertex, 36 compute), of which 10,302 come from the archive.
 
+### GLSLC outputs in UbiArt IPK archives
+
+- **Symptom:** the split finds no shader (`shaders: 0`): the RomFS is three large `.ipk` files that start with `50 EC 12 BA`, a few `.mp4` movies and index files, and `main` holds no GLSLC output.
+- **Cause:** Ubisoft Montpellier's UbiArt Framework keeps its files in IPK archives (big-endian, version 7 on the Switch). The header gives the version (+0x04), the data's base offset (+0x0c) and, at +0x34, the entry count; an entry is the number of its offsets, its size, its compressed size (0: stored), an 8-byte time stamp, the offsets from the base (8 bytes each), the folder and the file name (each a 32-bit length and its bytes), a checksum and a flag word. A compressed entry is one zlib stream. The engine compiles its effects into `.fxb` entries (`enginedata/shaders/compiled/nx/*.fx.fxb`) of whole GLSLC outputs, zlib-compressed, so their magic is in no stored byte of the archive.
+- **Fix:** `dm/gfx/tools/ssr_ipk.py` reads a file that starts with the IPK magic by its index, inflates only the `.fxb` entries and takes their GLSLC outputs (`glslc_shaders`); the other entries (textures, sounds, scenes) are not read. An IPK version other than 7, or an entry that does not inflate, is a `[RED]` line and leaves those shaders out.
+- **Found on:** [Rayman Legends Definitive Edition](../../dm/games/01005FF002E2A000/README.md): `bundle_nn.ipk` is 2.5 GB with 26,878 entries; its eight `.fxb` entries (14 MB in the archive) hold 11,786 GLSLC outputs, one stage each, and the targeted split reads them in under 5 s.
+
 ### NXSHADER effects in EA BIG4 archives behind EASF and chunkzip
 
 <!-- PEANUTS: the EA BIG4 reader (eabig.py), first met on FIFA 18 -->
