@@ -16,9 +16,15 @@
 //             +0x10 u8  mPlayerLeft (lives)   +0x12 u16 mStockedStarPieceNum (Star Bits)   +0x14 u16 mStockedCoinNum   (its serializer, main+0xac6a0)
 //           +0x18    GameDataAllGalaxyStorage                       (main+0x88fbc: main+0xab710, stored at +0x18)
 //             +0x08  GameDataSomeGalaxyStorage* [ ]   +0x18 s32 count (at most 0x60)    (main+0xab710)
+//   GameSystem+0x48 +0x148 +0x20  the scene's SceneObjHolder (main+0x182eb0 -> main+0x971fc: [[sc+0x148]+0x20]); its objects by id, 8 bytes each
+//                                  (main+0x182e1c: ldr x0, [x0, w1, sxtw #3])
+//     [0x15]         MarioHolder ("マリオ保持", made at main+0x1af970; main+0x1af9f0 asks the holder for object 0x15)
+//       +0x20        the MarioActor (main+0x1af9d8 sets it, main+0x1af9e0 returns it: MarioAccess::getPlayerActor, main+0x1ad58c)
+//         +0x1c      its position, 3 floats (main+0xe5f94, the player position getter: actor + 0x1c, or, riding (u8 +0x1460), the ride's at +0x1448 -> +0x30)
 //               each +0x00 const char* galaxy name, +0x08 u8 mScenarioNum, +0x09 u8 mGalaxyState, +0x0a u8 mFlag,
 //                    +0x10 the scenarios, 0x10 bytes each: +0x08 u8 mFlag, bit 0 the Power Star; +0x18 s32 their count   (main+0xab320, main+0xab420)
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -37,6 +43,8 @@ struct Live {
     std::string stage;          // the current stage ("" outside one)
     int scenario = 0;           // the scenario being played (0 none)
     int lives = 0, star_bits = 0, coins = 0;
+    bool player = false;        // the player's position is there (in a galaxy, once the scene is up)
+    float pos[3] = {0, 0, 0};
     std::vector<Galaxy> galaxies;
 };
 
@@ -70,6 +78,7 @@ public:
             int32_t cur = 0, sel = -1; Get(sc + 0x80, cur); Get(sc + 0x84, sel);
             l.scenario = sel != -1 ? sel : cur;
             if (l.scenario < 0 || l.scenario > 32) l.scenario = 0;
+            ReadPlayer(sc, l);
         }
         const uint64_t owner = Ptr(gs + 0x18), box = owner ? Ptr(owner + 0x10) : 0, user = box ? Ptr(box + 0x18) : 0, file = user ? Ptr(user) : 0;
         if (!file) return l;
@@ -96,6 +105,19 @@ public:
             }
         }
         return l;
+    }
+
+    // the player's position (the ride's, as the game's own getter, when one is set)
+    void ReadPlayer(uint64_t sc, Live& l) const {
+        const uint64_t scene = Ptr(sc + 0x148), holder = scene ? Ptr(scene + 0x20) : 0, mh = holder ? Ptr(holder + 0x15 * 8) : 0, actor = mh ? Ptr(mh + 0x20) : 0;
+        if (!actor) return;
+        uint64_t at = actor;
+        uint8_t riding = 0;   // main+0x1ad7c4: the byte at +0x1460
+        if (Get(actor + 0x1460, riding) && riding) if (const uint64_t ride = Ptr(actor + 0x1448)) if (const uint64_t r = Ptr(ride + 0x30)) at = r;
+        float p[3];
+        if (!Get(at + 0x1c, p)) return;
+        for (float v : p) if (!(std::fabs(v) < 1e7f)) return;   // not a position (NaN, or far beyond any galaxy)
+        std::memcpy(l.pos, p, sizeof p); l.player = true;
     }
 
 private:

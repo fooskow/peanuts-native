@@ -8,20 +8,103 @@
   "canvas_h": 1080,
   "background": "#FF040820",
   "module_tick_hidden": false,
-  "_about": "One page drawn by the native module (module:sm2:p:...), the counters as an image of their own (module:sm2:c:...), and the trackpad for the Star Pointer, which the host drives (the module publishes its area as __pn_tp_rect). Names, mission titles and fonts are read from the player's own RomFS at runtime: nothing of the game ships in this package.",
+  "_about": "One page drawn by the native module (module:sm2:p:...), the planet Mario is on in 3D (module:sm2:m:..., drawn only while the view moves), the counters as an image of their own (module:sm2:c:...), and the trackpad for the Star Pointer over the map, which the host drives (the module publishes its area as __pn_tp_rect). Names, mission titles, fonts, the HUD's icons and the planets' models are read from the player's own RomFS at runtime: nothing of the game ships in this package.",
   "actions": {
-    "mode": {"kind": "module", "action": "mode"}
+    "mode": {
+      "kind": "module",
+      "action": "mode"
+    }
   },
   "pages": [
     {
       "id": "main",
       "widgets": [
-        {"type": "image", "rect": [0, 0, 1240, 1080], "src_bind": "sm2.page"},
-        {"type": "image", "rect": [60, 908, 1120, 150], "src_bind": "sm2.counters", "need_bind": "sm2.counters_on"},
-        {"type": "rect", "rect": [968, 18, 252, 58], "bg": "#00000000", "color": "#00000000", "on_tap": "mode", "need_bind": "sm2.counters_on"},
-        {"type": "rect", "rect": [0, 0, 1240, 1080], "bg": "#FF040820", "color": "#00000000", "need_bind": "!module_ready", "input_block": true},
-        {"type": "label", "rect": [620, 440, 0, 90], "text": "SUPER MARIO GALAXY 2 1.4.0 ONLY", "align": "center", "text_scale": 5, "color": "#FFFFFFFF", "need_bind": "!module_ready"},
-        {"type": "label", "rect": [620, 560, 0, 50], "text": "This companion reads update 1.4.0 (v393216) of the game.", "align": "center", "text_scale": 3, "color": "#FFC8D4FF", "need_bind": "!module_ready"}
+        {
+          "type": "image",
+          "rect": [
+            0,
+            0,
+            1240,
+            1080
+          ],
+          "src_bind": "sm2.page"
+        },
+        {
+          "type": "image",
+          "rect": [
+            70,
+            262,
+            1100,
+            619
+          ],
+          "src_bind": "sm2.map",
+          "need_bind": "sm2.map_on"
+        },
+        {
+          "type": "image",
+          "rect": [
+            60,
+            908,
+            1120,
+            150
+          ],
+          "src_bind": "sm2.counters",
+          "need_bind": "sm2.counters_on"
+        },
+        {
+          "type": "rect",
+          "rect": [
+            968,
+            18,
+            252,
+            58
+          ],
+          "bg": "#00000000",
+          "color": "#00000000",
+          "on_tap": "mode",
+          "need_bind": "sm2.counters_on"
+        },
+        {
+          "type": "rect",
+          "rect": [
+            0,
+            0,
+            1240,
+            1080
+          ],
+          "bg": "#FF040820",
+          "color": "#00000000",
+          "need_bind": "!module_ready",
+          "input_block": true
+        },
+        {
+          "type": "label",
+          "rect": [
+            620,
+            440,
+            0,
+            90
+          ],
+          "text": "SUPER MARIO GALAXY 2 1.4.0 ONLY",
+          "align": "center",
+          "text_scale": 5,
+          "color": "#FFFFFFFF",
+          "need_bind": "!module_ready"
+        },
+        {
+          "type": "label",
+          "rect": [
+            620,
+            560,
+            0,
+            50
+          ],
+          "text": "This companion reads update 1.4.0 (v393216) of the game.",
+          "align": "center",
+          "text_scale": 3,
+          "color": "#FFC8D4FF",
+          "need_bind": "!module_ready"
+        }
       ]
     }
   ]

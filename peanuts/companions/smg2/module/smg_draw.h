@@ -109,6 +109,30 @@ public:
         }
     }
 
+    // an image (RGBA, straight alpha) into the box x, y, ww x hh, bilinear (area-averaged when shrinking: pre-size big ones with Resize); `alpha`
+    // scales its opacity, `gray` takes its colour out (a star not yet got), `tint` multiplies it
+    template <class Img> void Picture(const Img& im, float x, float y, float ww, float hh, float alpha = 1.f, bool gray = false, Rgba tint = {255, 255, 255, 255}) {
+        if (im.w <= 0 || im.h <= 0 || ww <= 0 || hh <= 0) return;
+        const int x0 = std::max(0, int(std::floor(x))), y0 = std::max(0, int(std::floor(y))), x1 = std::min(w, int(std::ceil(x + ww))), y1 = std::min(h, int(std::ceil(y + hh)));
+        const float sx = im.w / ww, sy = im.h / hh;
+        for (int py = y0; py < y1; py++) for (int px_ = x0; px_ < x1; px_++) {
+            const float u = (px_ + .5f - x) * sx - .5f, v = (py + .5f - y) * sy - .5f;
+            const int u0 = int(std::floor(u)), v0 = int(std::floor(v)); const float fu = u - u0, fv = v - v0;
+            float acc[4] = {0, 0, 0, 0}, cov = 0;
+            for (int k = 0; k < 4; k++) {
+                const int uu = std::clamp(u0 + (k & 1), 0, im.w - 1), vv = std::clamp(v0 + (k >> 1), 0, im.h - 1);
+                const float wt = ((k & 1) ? fu : 1 - fu) * ((k >> 1) ? fv : 1 - fv);
+                const uint8_t* t = &im.px[(size_t(vv) * im.w + uu) * 4]; const float a = t[3] / 255.f * wt;
+                acc[0] += t[0] * a; acc[1] += t[1] * a; acc[2] += t[2] * a; cov += a;
+            }
+            const float ex = (px_ + .5f < x || px_ + .5f > x + ww || py + .5f < y || py + .5f > y + hh) ? 0.5f : 1.f;   // the box's edge pixels at half
+            if (cov <= 0.002f) continue;
+            float r = acc[0] / cov, g = acc[1] / cov, b = acc[2] / cov;
+            if (gray) { const float l = 0.3f * r + 0.59f * g + 0.11f * b; r = g = b = l; }
+            Blend(px_, py, {uint8_t(r * tint.r / 255.f), uint8_t(g * tint.g / 255.f), uint8_t(b * tint.b / 255.f), uint8_t(255 * alpha * tint.a / 255.f)}, cov * ex);
+        }
+    }
+
     // ---- text in the game's fonts ----
     // width in canvas pixels of `s` at `scale`
     static float TextWidth(Font& f, const std::u16string& s, float scale) {
@@ -136,15 +160,15 @@ private:
     void Glyph1(Font& f, const Glyph& g, float ox, float oy, float scale, Rgba c) {
         const int gw = g.width, gh = f.cell_h();
         const int dx0 = int(std::floor(ox)), dy0 = int(std::floor(oy)), dx1 = int(std::ceil(ox + gw * scale)), dy1 = int(std::ceil(oy + gh * scale));
-        const bool ia = f.format() == 2;
+        const bool ia = f.format() == 2, col = f.color();
         for (int y = std::max(0, dy0); y < std::min(h, dy1); y++)
             for (int x = std::max(0, dx0); x < std::min(w, dx1); x++) {
                 // area-weighted sample of the glyph cell under this pixel (2x2 bilinear taps)
-                float acc_a = 0, acc_i = 0;
+                float acc_a = 0, acc_i = 0, acc_c[3] = {0, 0, 0};
                 for (int sy = 0; sy < 2; sy++) for (int sx = 0; sx < 2; sx++) {
                     const float u = ((x + (sx + .5f) / 2) - ox) / scale - .5f, v = ((y + (sy + .5f) / 2) - oy) / scale - .5f;
                     const int u0 = int(std::floor(u)), v0 = int(std::floor(v)); const float fu = u - u0, fv = v - v0;
-                    float a = 0, in = 0;
+                    float a = 0, in = 0, cc[3] = {0, 0, 0};
                     for (int k = 0; k < 4; k++) {
                         const int uu = u0 + (k & 1), vv = v0 + (k >> 1);
                         const float wgt = ((k & 1) ? fu : 1 - fu) * ((k >> 1) ? fv : 1 - fv);
@@ -153,11 +177,17 @@ private:
                         if (tx >= f.sheet_w() || ty >= f.sheet_h()) continue;
                         const float ta = f.Alpha(g.sheet, tx, ty) / 255.f;
                         a += ta * wgt; in += ta * wgt * (f.Inten(g.sheet, tx, ty) / 255.f);
+                        if (col) { const uint8_t* rgb = f.Rgb(g.sheet, tx, ty); for (int k2 = 0; k2 < 3; k2++) cc[k2] += ta * wgt * rgb[k2]; }
                     }
-                    acc_a += a; acc_i += in;
+                    acc_a += a; acc_i += in; for (int k2 = 0; k2 < 3; k2++) acc_c[k2] += cc[k2];
                 }
                 acc_a /= 4; acc_i /= 4;
                 if (acc_a <= 0.004f) continue;
+                if (col) {   // a colour font: its own colours, tinted by c
+                    const float k4 = 1.f / (acc_a * 4);
+                    Blend(x, y, {uint8_t(std::min(255.f, acc_c[0] * k4 * c.r / 255.f)), uint8_t(std::min(255.f, acc_c[1] * k4 * c.g / 255.f)), uint8_t(std::min(255.f, acc_c[2] * k4 * c.b / 255.f)), c.a}, acc_a);
+                    continue;
+                }
                 const float inten = ia && acc_a > 0 ? acc_i / acc_a : 1.f;
                 Blend(x, y, {uint8_t(c.r * inten), uint8_t(c.g * inten), uint8_t(c.b * inten), c.a}, acc_a);
             }

@@ -118,7 +118,7 @@ inline std::map<std::string, std::u16string> Msbt(const Bytes& d) {
     return out;
 }
 
-// BRFNT (little-endian, "TNFR"): the game's bitmap fonts. Sheets are GX textures as on the Wii (tiled): I4 (format 0), IA4 (2); a glyph's
+// BRFNT (little-endian, "TNFR"): the game's bitmap fonts. Sheets are GX textures as on the Wii (tiled): I4 (format 0), IA4 (2), RGB5A3 (5); a glyph's
 // cell is (cell width + 1) x (cell height + 1) on its sheet. Coverage (0..255) and, for IA4, the intensity (white fill, dark outline)
 struct Glyph { int16_t left = 0; uint8_t width = 0, advance = 0; int sheet = -1, cx = 0, cy = 0; };
 class Font {
@@ -172,7 +172,9 @@ public:
         if (g.sheet >= sheets_ || !Decode(g.sheet)) g.sheet = -1;
         return g;
     }
-    // coverage and intensity of a texel of a decoded sheet
+    // coverage and intensity of a texel of a decoded sheet; a colour font (RGB5A3) keeps its texels' colours
+    bool color() const { return fmt_ == 5; }
+    const uint8_t* Rgb(int sheet, int x, int y) const { const auto& s = decoded_[sheet]; return &s.rgb[(size_t(y) * sw_ + x) * 3]; }
     uint8_t Alpha(int sheet, int x, int y) const { const auto& s = decoded_[sheet]; return s.a[size_t(y) * sw_ + x]; }
     uint8_t Inten(int sheet, int x, int y) const { const auto& s = decoded_[sheet]; return s.i.empty() ? 255 : s.i[size_t(y) * sw_ + x]; }
     int sheet_w() const { return sw_; }
@@ -180,7 +182,7 @@ public:
 
 private:
     struct Width { int8_t left; uint8_t width, advance; };
-    struct Sheet { std::vector<uint8_t> a, i; bool done = false; };
+    struct Sheet { std::vector<uint8_t> a, i, rgb; bool done = false; };
     bool Decode(int s) {
         Sheet& out = decoded_[s];
         if (out.done) return !out.a.empty();
@@ -207,6 +209,19 @@ private:
                     if (i >= sheet_size_) return true;
                     const uint8_t v = src[i++];
                     out.a[size_t(y) * sw_ + x] = uint8_t((v >> 4) * 17); out.i[size_t(y) * sw_ + x] = uint8_t((v & 15) * 17);
+                }
+            return true;
+        }
+        if (fmt_ == 5) {   // RGB5A3: 4x4 blocks, each texel 16 bits big-endian (the Switch release keeps the Wii's texels)
+            out.rgb.assign(size_t(sw_) * sh_ * 3, 0);
+            size_t i = 0;
+            for (int by = 0; by < sh_; by += 4) for (int bx = 0; bx < sw_; bx += 4)
+                for (int y = by; y < by + 4; y++) for (int x = bx; x < bx + 4; x++) {
+                    if (i + 1 >= sheet_size_) return true;
+                    const uint16_t v = uint16_t(src[i] << 8 | src[i + 1]); i += 2;
+                    uint8_t* c = &out.rgb[(size_t(y) * sw_ + x) * 3]; uint8_t& a = out.a[size_t(y) * sw_ + x];
+                    if (v & 0x8000) { c[0] = uint8_t((v >> 10 & 31) * 255 / 31); c[1] = uint8_t((v >> 5 & 31) * 255 / 31); c[2] = uint8_t((v & 31) * 255 / 31); a = 255; }
+                    else { c[0] = uint8_t((v >> 8 & 15) * 17); c[1] = uint8_t((v >> 4 & 15) * 17); c[2] = uint8_t((v & 15) * 17); a = uint8_t((v >> 12 & 7) * 255 / 7); }
                 }
             return true;
         }

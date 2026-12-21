@@ -54,7 +54,7 @@ Mac repro of both: `DM_OE_SCRIPT=bg=1@20,bg=0@25`. The game froze after switchin
 
 - **Guest Vulkan, no shader library** (`guest_vulkan` row, update 1.4.0 main `4c4513d976582b4a`): the game's own Vulkan calls go to the phone's driver, as on the Mac route the `vk_capture.tsv` table comes from. The base game's main is refused with the guest-Vulkan-only message: update the game first.
 - **Power:** `fps_limit 60` is the game's own rate, and the cap: the Wii layer runs its logic once per frame, so a lower cap would slow the game down rather than save power. With guest Vulkan there is no host GPU device, so the GPU floor (`DM_VK_GPU_FLOOR_*`) does not apply and the phone's own DCVS sets the clock; nothing in the profile holds the GPU up.
-- **Dual-screen companion:** `peanuts/companions/smg2` (the observatory: galaxy and mission, star chart, ledger, counters, and a trackpad for the Star Pointer on the second screen). The trackpad is a host feature the companion turns on: [the companion's README](../../../peanuts/companions/smg2/README.md).
+- **Dual-screen companion:** `peanuts/companions/smg2` (the observatory: the planet Mario is on in 3D from the game's models, the galaxy and mission, star chart, ledger, counters with the HUD's icons, and a trackpad for the Star Pointer on the second screen). The trackpad is a host feature the companion turns on: [the companion's README](../../../peanuts/companions/smg2/README.md).
 
 ## Mac routes
 

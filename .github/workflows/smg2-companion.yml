@@ -6,7 +6,7 @@ name: smg2-companion
 on:
   push:
     branches: [crash4-v4]
-    paths: ['peanuts/companions/smg2/**', '.github/workflows/smg2-companion.yml']
+    paths: ['peanuts/companions/smg2/**', '.github/workflows/smg2-companion.yml', 'dm/third_party/zstd/**']
   workflow_dispatch:
 
 permissions:
@@ -27,14 +27,18 @@ jobs:
           NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           CXX="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++"
           "$CXX" --version | head -1
+          # the stationed archive (StationedData/GDDR3.zst) is a zstd frame: the decoder is linked in, its symbols hidden
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" -O2 -fPIC -fvisibility=hidden -DZSTDLIB_VISIBLE= -DZSTDERRORLIB_VISIBLE= \
+            -c dm/third_party/zstd/zstddeclib.c -o "$RUNNER_TEMP/zstddec.o"
           cd peanuts/companions/smg2
           "$CXX" -std=c++17 -O2 -fPIC -shared -fvisibility=hidden -static-libstdc++ -Wall -Wextra -Wno-unused-parameter \
-            -I module -I ../../../dm/peanuts/rt/mods module/0100FD8022DAA000.cpp -o "$RUNNER_TEMP/0100FD8022DAA000.so" -s -Wl,--gc-sections
+            -I module -I ../../../dm/peanuts/rt/mods module/0100FD8022DAA000.cpp "$RUNNER_TEMP/zstddec.o" -o "$RUNNER_TEMP/0100FD8022DAA000.so" -lz -s -Wl,--gc-sections
           "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" --dyn-syms "$RUNNER_TEMP/0100FD8022DAA000.so" | grep -E "eden_dsmod_get_(module|extensions)"
+          ! "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" --dyn-syms "$RUNNER_TEMP/0100FD8022DAA000.so" | grep -q " ZSTD_"   # the decoder stays private
       - name: Package
         run: |
           set -euo pipefail
-          python3 peanuts/companions/smg2/build_package.py "$RUNNER_TEMP/0100FD8022DAA000.so" "$RUNNER_TEMP/out" "1.0.$GITHUB_RUN_NUMBER"
+          python3 peanuts/companions/smg2/build_package.py "$RUNNER_TEMP/0100FD8022DAA000.so" "$RUNNER_TEMP/out" "1.1.$GITHUB_RUN_NUMBER"
           ls -l "$RUNNER_TEMP/out"
       - name: Release
         env:
