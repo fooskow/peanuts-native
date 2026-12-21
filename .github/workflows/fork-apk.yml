@@ -37,7 +37,7 @@ jobs:
   host-tests:
     # the host builds only for Android arm64 now (dm/host/plat/plat.h, upstream 0.2): the tests are built with the NDK's clang for aarch64-linux-android, linked
     # statically, and run under qemu's user-mode emulation on a Linux runner (the macOS job could no longer build them, and its runners often never started)
-    name: Host unit tests t_fpslock (Crash Bandicoot 4's profile) and t_touch
+    name: Host unit tests t_fpslock (Crash Bandicoot 4's profile), t_touch and t_vin_bytes
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -61,6 +61,22 @@ jobs:
           qemu-aarch64-static dm/host/tests/build/t_touch
           # t_heap_size is left out: upstream's hle_svc.c does not build for Android with that test's -Werror (uint64_t printed with %llx, process_vm_readv undeclared),
           # a test of upstream's own that the fork does not change
+          # vertex attributes off their alignment fetched as bytes (dm/gfx/vk_android/vka_vin_bytes.c, guest Vulkan): the rewriter on the runner, its output
+          # checked by spirv-val on modules glslang makes (SPIR-V 1.0 and 1.6: the entry point's interface differs)
+          sudo timeout 300 apt-get -o Acquire::Retries=3 install -y -qq glslang-tools spirv-tools > /dev/null
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -o /tmp/t_vin_bytes dm/host/tests/t_vin_bytes.c dm/gfx/vk_android/vka_vin_bytes.c
+          /tmp/t_vin_bytes
+          printf '%s\n' '#version 450' 'layout(location=0) in vec3 pos;' 'layout(location=1) in vec4 col;' 'layout(location=2) in uint idx;' \
+            'layout(location=3) in ivec2 iv;' 'layout(location=4) in vec2 hv;' 'layout(location=5) in vec4 nrm;' 'layout(location=0) out vec4 o;' \
+            'void helper() { o += vec4(pos.x); }' \
+            'void main() { gl_Position = vec4(pos, 1.0); o = col + vec4(float(idx), float(iv.x), hv) + nrm; helper(); }' > /tmp/vin.vert
+          for env in vulkan1.0 vulkan1.3; do
+            glslangValidator -V --target-env $env -o /tmp/vin_$env.spv /tmp/vin.vert > /dev/null
+            spirv-val --target-env $env /tmp/vin_$env.spv
+            /tmp/t_vin_bytes /tmp/vin_$env.spv /tmp/vin_${env}_out.spv 0:87 2:98 3:82 4:83 5:71
+            spirv-val --target-env $env /tmp/vin_${env}_out.spv
+            spirv-dis /tmp/vin_${env}_out.spv | grep -c "OpDecorate.*Location" 
+          done
           echo "host tests passed"
 
   apk:

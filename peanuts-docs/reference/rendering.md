@@ -1615,6 +1615,13 @@ A game that renders with Vulkan (a profile's `guest_vulkan` or `guest_spirv` row
 - **Cause:** the game presents on a queue of Turnip's second family, which has only the sparse binding flag. Commands submitted there do not run.
 - **Fix:** the host's present copy goes on a queue the game took from a graphics family, and every submission and queue wait holds a lock for its queue (`fp_vkQueueSubmit`), since the game may submit to that queue from another thread.
 
+### Vertex attributes off their alignment (guest Vulkan, Android)
+
+- **Symptom:** (Super Mario Galaxy 2 on an AYN Thor, Turnip) long thin triangles from every character (Mario, the Toads, the Star Bits) out to the edge of the screen; the scenery draws clean.
+- **Cause:** Vulkan wants a vertex attribute's offset and its binding's stride to be multiples of its component size (ANGLE checks the same, `componentAlignmentMask`). The game's Wii layer builds GX vertices as the Wii laid them out, with the 1-byte matrix indices of a skinned model in front of its 16- and 32-bit positions and normals; NVIDIA's Switch driver fetches them anyway, Adreno does not.
+- **Fix:** `vka_guest.c` `vin_fix` gives the driver such an attribute as byte attributes (`R8G8B8A8_UINT`, `R8G8_UINT`, `R8_UINT`, which any alignment allows) at free locations from the top of the device's range, and `vka_vin_bytes.c` rewrites the vertex module: the input becomes a Private variable the entry point fills first, putting the bytes back together little-endian and converting them as the format would (UNORM, SNORM, USCALED, SSCALED, UINT, SINT, SFLOAT, 16 and 32 bits). The guest's vertex modules are kept (`vkCreateShaderModule`) for the rewrite; the rewritten module lives only while the pipeline is made. `guest vertex input: …` lines name the first attributes converted, and a count follows. A dynamic stride is not checked (the record-time strides are not seen); `DM_VK_GUEST_VIN_BYTES=0` turns it off. Tests: `dm/host/tests/t_vin_bytes.c`, and spirv-val on glslang's modules rewritten (the host-tests job).
+- **Found on:** [Super Mario Galaxy 2](../../dm/games/0100FD8022DAA000/README.md#android-the-fork). Not yet run on a device with the fix.
+
 ### A guest that checks its image count against the surface (guest Vulkan, Android)
 
 - **Symptom:** Super Mario Galaxy 2 stops at boot with SIGILL in its own code right after `guest vkCreateViSurfaceNN`, before any swapchain line.

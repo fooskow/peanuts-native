@@ -6,6 +6,7 @@
 #include "vka_guest_ext.h"
 #include "vka_guest_crop.h"
 #include "game_profile.h"
+#include "vka_vin_bytes.h"
 #include <dlfcn.h>
 
 static void *loader;
@@ -26,14 +27,34 @@ static PFN_vkCreateGraphicsPipelines compile_pipelines __attribute__((used));  /
             "    adrp x16, " #fn "\n    add x16, x16, :lo12:" #fn "\n    b dm_bigstack_enter\n");
 #define FP_IN uint64_t fp_ = vka_fp_enter(vka_fp_guest())
 #define FP_OUT vka_fp_leave(fp_)
+// A pipeline's create info with its vertex attributes fetched as bytes: the copies it points to, and the rewritten vertex module (destroyed once the
+// pipeline is made). vin_fix and vin_done are below, with the shader modules' copies
+typedef struct {
+    VkGraphicsPipelineCreateInfo ci; VkPipelineVertexInputStateCreateInfo vi; VkPipelineShaderStageCreateInfo st[8];
+    VkVertexInputAttributeDescription at[32]; VkShaderModule tmp;
+} vin_fix_t;
+static int vin_fix(VkDevice d, const VkGraphicsPipelineCreateInfo *in, vin_fix_t *fix);
+static void vin_done(VkDevice d, vin_fix_t *fix);
 static VkResult fp_vkCreateGraphicsPipelines(VkDevice d, VkPipelineCache c, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out) __attribute__((used));
 static VkResult fp_vkCreateGraphicsPipelines(VkDevice d, VkPipelineCache c, uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out) {
-    FP_IN; VkResult r = compile_pipelines(d, c, n, ci, NULL, out); FP_OUT; return r;
+    // PEANUTS (fork): a pipeline whose vertex attributes sit off their components' alignment gets them as bytes (vin_fix, vka_vin_bytes.h)
+    VkGraphicsPipelineCreateInfo *cp = NULL; vin_fix_t **fix = NULL; int any = 0;
+    if (n && n <= 64 && (cp = malloc(n * sizeof *cp)) && (fix = calloc(n, sizeof *fix))) {
+        for (uint32_t i = 0; i < n; i++) {
+            cp[i] = ci[i];
+            if (!(fix[i] = calloc(1, sizeof **fix))) continue;
+            if (vin_fix(d, &ci[i], fix[i])) { cp[i] = fix[i]->ci; any = 1; }
+            else { free(fix[i]); fix[i] = NULL; }
+        }
+    }
+    FP_IN; VkResult r = compile_pipelines(d, c, n, any ? cp : ci, NULL, out); FP_OUT;
+    if (fix) for (uint32_t i = 0; i < n; i++) if (fix[i]) { vin_done(d, fix[i]); free(fix[i]); }
+    free(fix); free(cp);
+    return r;
 }
 GUEST_BIGSTACK(fp_vkCreateGraphicsPipelines)
 // The other calls the host FPCR matters for: (name, return, params, args)
 #define GUEST_FP(X) \
-    X(vkCreateShaderModule, VkResult, (VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out), (d, ci, NULL, out)) \
     X(vkCreateComputePipelines, VkResult, (VkDevice d, VkPipelineCache c, uint32_t n, const VkComputePipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out), (d, c, n, ci, NULL, out)) \
     X(vkDeviceWaitIdle, VkResult, (VkDevice d), (d)) \
     X(vkWaitForFences, VkResult, (VkDevice d, uint32_t n, const VkFence *f, VkBool32 all, uint64_t t), (d, n, f, all, t)) \
@@ -46,6 +67,16 @@ GUEST_BIGSTACK(fp_vkCreateGraphicsPipelines)
     GUEST_BIGSTACK(fp_##f)
 GUEST_FP(FP_WRAP)
 #undef FP_WRAP
+// PEANUTS (fork): vkCreateShaderModule keeps a copy of each vertex module's code (vin_fix rewrites one whose inputs are fetched as bytes)
+static PFN_vkCreateShaderModule fpreal_vkCreateShaderModule;
+static void vin_keep(VkShaderModule m, const VkShaderModuleCreateInfo *ci);
+static VkResult fp_vkCreateShaderModule(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out) __attribute__((used));
+static VkResult fp_vkCreateShaderModule(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out) {
+    (void)a; FP_IN; VkResult r = fpreal_vkCreateShaderModule(d, ci, NULL, out); FP_OUT;
+    if (r == VK_SUCCESS) vin_keep(*out, ci);
+    return r;
+}
+GUEST_BIGSTACK(fp_vkCreateShaderModule)
 // PEANUTS (Hades): submissions and queue waits hold their queue's lock (queue_lock below): the host's present copy may go on another queue than the
 // present's (Hades presents on Turnip's queue family 1, which runs no commands), one the game may be submitting to from another thread
 static pthread_mutex_t *queue_lock(VkQueue q);
@@ -97,6 +128,7 @@ static void open_loader(void) {
     real_gdpa = (PFN_vkGetDeviceProcAddr)dlsym(loader, "vkGetDeviceProcAddr");
 #define LOADFP(f, ret, params, args) fpreal_##f = (PFN_##f)dlsym(loader, #f); if (!fpreal_##f) die("[RED] guest Vulkan: selected loader lacks " #f);
     GUEST_FP(LOADFP)
+    LOADFP(vkCreateShaderModule, , , )
     LOADFP(vkCreateDevice, , , )
     LOADFP(vkQueueSubmit, , , )
     LOADFP(vkQueueWaitIdle, , , )
@@ -755,6 +787,152 @@ static const char *const direct[] = {
     "vkCmdSetEvent", "vkCmdResetEvent", "vkCmdWaitEvents", "vkCmdNextSubpass", "vkCmdExecuteCommands",
 };
 
+// ---- PEANUTS (fork): vertex attributes off their components' alignment, fetched as bytes (vka_vin_bytes.h) ----------------------------------------
+// Vulkan wants an attribute's offset and its binding's stride to be multiples of its component size; Super Mario Galaxy 2's Wii layer puts a 1-byte
+// matrix index in front of its characters' positions, which NVIDIA reads anyway and Adreno does not (spikes from every character). Such an attribute
+// is given to the driver as byte attributes at free locations, and the vertex module puts it back together. DM_VK_GUEST_VIN_BYTES=0 (read once) leaves
+// every pipeline as the game made it.
+typedef struct { uint64_t h; uint32_t *w; size_t n; } vin_mod_t;
+static vin_mod_t *vin_mods; static size_t vin_cap, vin_count;
+static pthread_mutex_t vin_mu = PTHREAD_MUTEX_INITIALIZER;
+static int vin_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("DM_VK_GUEST_VIN_BYTES"); on = !(e && *e == '0'); }
+    return on;
+}
+static size_t vin_slot(uint64_t h) { return (size_t)((h >> 4) * 0x9E3779B97F4A7C15ull >> 40) & (vin_cap - 1); }
+static int vin_is_vertex(const uint32_t *w, size_t n) {
+    if (n < 5 || w[0] != 0x07230203) return 0;
+    for (size_t i = 5; i < n;) { uint32_t op = w[i] & 0xffff, len = w[i] >> 16; if (!len) return 0; if (op == 15 && i + 1 < n && w[i + 1] == 0) return 1; if (op == 54) return 0; i += len; }
+    return 0;
+}
+static void vin_keep(VkShaderModule m, const VkShaderModuleCreateInfo *ci) {
+    if (!vin_on() || !ci || !ci->pCode || ci->codeSize < 20 || !vin_is_vertex(ci->pCode, ci->codeSize / 4)) return;
+    uint32_t *w = malloc(ci->codeSize); if (!w) return;
+    memcpy(w, ci->pCode, ci->codeSize);
+    pthread_mutex_lock(&vin_mu);
+    if ((vin_count + 1) * 2 > vin_cap) {   // grow (an open table, tombstones kept as h = 1)
+        size_t nc = vin_cap ? vin_cap * 2 : 1024; vin_mod_t *nt = calloc(nc, sizeof *nt);
+        if (nt) {
+            vin_mod_t *old = vin_mods; size_t oc = vin_cap; vin_mods = nt; vin_cap = nc; vin_count = 0;
+            for (size_t i = 0; i < oc; i++) if (old[i].h > 1) { size_t k = vin_slot(old[i].h); while (vin_mods[k].h) k = (k + 1) & (vin_cap - 1); vin_mods[k] = old[i]; vin_count++; }
+            free(old);
+        }
+    }
+    if (vin_cap) {
+        uint64_t h = (uint64_t)(uintptr_t)m; size_t k = vin_slot(h);
+        while (vin_mods[k].h > 1 && vin_mods[k].h != h) k = (k + 1) & (vin_cap - 1);
+        if (vin_mods[k].h == h) free(vin_mods[k].w); else vin_count++;
+        vin_mods[k].h = h; vin_mods[k].w = w; vin_mods[k].n = ci->codeSize / 4; w = NULL;
+    }
+    pthread_mutex_unlock(&vin_mu);
+    free(w);
+}
+static void vin_destroy_module(VkDevice d, VkShaderModule m, const VkAllocationCallbacks *a) {
+    (void)a;
+    pthread_mutex_lock(&vin_mu);
+    if (vin_cap) {
+        uint64_t h = (uint64_t)(uintptr_t)m; size_t k = vin_slot(h);
+        for (size_t probe = 0; probe < vin_cap && vin_mods[k].h; probe++, k = (k + 1) & (vin_cap - 1))
+            if (vin_mods[k].h == h) { free(vin_mods[k].w); vin_mods[k].w = NULL; vin_mods[k].h = 1; break; }
+    }
+    pthread_mutex_unlock(&vin_mu);
+    na_real_vkDestroyShaderModule((void *)d, (uint64_t)(uintptr_t)m, NULL);
+}
+static uint32_t *vin_code(VkShaderModule m, size_t *n) {   // a copy of a kept module's code (the caller frees it)
+    uint32_t *out = NULL;
+    pthread_mutex_lock(&vin_mu);
+    if (vin_cap) {
+        uint64_t h = (uint64_t)(uintptr_t)m; size_t k = vin_slot(h);
+        for (size_t probe = 0; probe < vin_cap && vin_mods[k].h; probe++, k = (k + 1) & (vin_cap - 1))
+            if (vin_mods[k].h == h) { if ((out = malloc(vin_mods[k].n * 4))) { memcpy(out, vin_mods[k].w, vin_mods[k].n * 4); *n = vin_mods[k].n; } break; }
+    }
+    pthread_mutex_unlock(&vin_mu);
+    return out;
+}
+static int vin_fix(VkDevice d, const VkGraphicsPipelineCreateInfo *in, vin_fix_t *fix) {
+    if (!vin_on() || !in->pVertexInputState || !in->pStages || in->stageCount > 8) return 0;
+    const VkPipelineVertexInputStateCreateInfo *vi = in->pVertexInputState;
+    if (vi->vertexAttributeDescriptionCount == 0 || vi->vertexAttributeDescriptionCount > 32) return 0;
+    int dyn_stride = 0;
+    if (in->pDynamicState) for (uint32_t i = 0; i < in->pDynamicState->dynamicStateCount; i++) {
+        VkDynamicState s = in->pDynamicState->pDynamicStates[i];
+        if (s == VK_DYNAMIC_STATE_VERTEX_INPUT_EXT) return 0;   // the layout comes at record time: not handled
+        if (s == VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE) dyn_stride = 1;
+    }
+    // the attributes to fetch as bytes
+    vka_vin_conv conv[16]; int nconv = 0, src_at[16]; uint32_t src_stride[16];
+    uint32_t used_loc = 0;
+    for (uint32_t i = 0; i < vi->vertexAttributeDescriptionCount; i++) if (vi->pVertexAttributeDescriptions[i].location < 32) used_loc |= 1u << vi->pVertexAttributeDescriptions[i].location;
+    for (uint32_t i = 0; i < vi->vertexAttributeDescriptionCount && nconv < 16; i++) {
+        const VkVertexInputAttributeDescription *at = &vi->pVertexAttributeDescriptions[i];
+        uint8_t cb, nc, kind;
+        if (!vka_vin_format(at->format, &cb, &nc, &kind)) continue;
+        uint32_t stride = 0; int found = 0;
+        for (uint32_t b = 0; b < vi->vertexBindingDescriptionCount; b++) if (vi->pVertexBindingDescriptions[b].binding == at->binding) { stride = vi->pVertexBindingDescriptions[b].stride; found = 1; }
+        if (!found) continue;
+        if (at->offset % cb == 0 && (dyn_stride ? 0 : stride % cb == 0)) continue;   // aligned (a dynamic stride is trusted: the record-time strides are not seen here)
+        vka_vin_conv *c = &conv[nconv]; memset(c, 0, sizeof *c);
+        c->location = at->location; c->comp_bytes = cb; c->comps = nc; c->kind = kind; c->chunks = (uint8_t)((cb * nc + 3) / 4);
+        src_stride[nconv] = stride; src_at[nconv++] = (int)i;
+    }
+    if (!nconv) return 0;
+    // free locations for the bytes, from the top of the device's range down
+    static uint32_t max_attrs;
+    if (!max_attrs) {
+        VkPhysicalDeviceProperties pp; memset(&pp, 0, sizeof pp);
+        PFN_vkGetPhysicalDeviceProperties gp = (PFN_vkGetPhysicalDeviceProperties)dlsym(loader, "vkGetPhysicalDeviceProperties");
+        if (gp && last_physical) gp(last_physical, &pp);
+        max_attrs = pp.limits.maxVertexInputAttributes ? (pp.limits.maxVertexInputAttributes > 32 ? 32 : pp.limits.maxVertexInputAttributes) : 16;
+    }
+    int vs = -1;
+    for (uint32_t s = 0; s < in->stageCount; s++) if (in->pStages[s].stage == VK_SHADER_STAGE_VERTEX_BIT) vs = (int)s;
+    if (vs < 0 || !in->pStages[vs].module) return 0;
+    size_t nw = 0; uint32_t *code = vin_code(in->pStages[vs].module, &nw);
+    if (!code) return 0;
+    // the module's own input locations count as used too
+    for (size_t i = 5; i < nw;) { uint32_t op = code[i] & 0xffff, len = code[i] >> 16; if (!len) break; if (op == 71 && len >= 4 && code[i + 2] == 30 && code[i + 3] < 32) used_loc |= 1u << code[i + 3]; if (op == 54) break; i += len; }
+    uint32_t next = max_attrs; int total = (int)vi->vertexAttributeDescriptionCount;
+    for (int k = 0; k < nconv; k++) for (int j = 0; j < conv[k].chunks; j++) {
+        while (next > 0 && (used_loc >> (next - 1) & 1)) next--;
+        if (next == 0 || ++total > 32) { free(code); static int told; if (told++ < 4) VLOG("guest vertex input: no free location for the byte fetch of location %u: left as the game made it", conv[k].location); return 0; }
+        conv[k].chunk_loc[j] = --next; used_loc |= 1u << next;
+    }
+    int used[16]; char err[160] = ""; size_t on = 0;
+    uint32_t *nwds = vka_vin_bytes_rewrite(code, nw, conv, nconv, used, &on, err, sizeof err);
+    free(code);
+    if (!nwds) { static int told; if (told++ < 8 && strcmp(err, "no conversion's location is read")) VRED("guest vertex input: the vertex module could not be rewritten (%s): left as the game made it", err); return 0; }
+    VkShaderModuleCreateInfo mci = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = nwds};
+    VkResult r = fpreal_vkCreateShaderModule(d, &mci, NULL, &fix->tmp);
+    free(nwds);
+    if (r != VK_SUCCESS) { fix->tmp = VK_NULL_HANDLE; VRED("guest vertex input: the rewritten vertex module: %d", r); return 0; }
+    // the copies: the stages with the new module, the attributes with the converted ones replaced by their bytes
+    fix->ci = *in; fix->vi = *vi;
+    memcpy(fix->st, in->pStages, in->stageCount * sizeof *fix->st);
+    fix->st[vs].module = fix->tmp;
+    uint32_t na = 0;
+    for (uint32_t i = 0; i < vi->vertexAttributeDescriptionCount; i++) {
+        int k = -1; for (int c = 0; c < nconv; c++) if (src_at[c] == (int)i && used[c]) k = c;
+        if (k < 0) { fix->at[na++] = vi->pVertexAttributeDescriptions[i]; continue; }
+        const VkVertexInputAttributeDescription *at = &vi->pVertexAttributeDescriptions[i];
+        int bytes = conv[k].comp_bytes * conv[k].comps;
+        for (int j = 0; j < conv[k].chunks && na < 32; j++) {
+            int b = bytes - 4 * j;
+            fix->at[na++] = (VkVertexInputAttributeDescription){conv[k].chunk_loc[j], at->binding, b >= 3 ? VK_FORMAT_R8G8B8A8_UINT : b == 2 ? VK_FORMAT_R8G8_UINT : VK_FORMAT_R8_UINT, at->offset + 4u * (uint32_t)j};
+        }
+        static int told; if (told++ < 24) VLOG("guest vertex input: location %u format %d at offset %u (binding %u, stride %s%u) fetched as %d byte attribute(s)",
+                                                at->location, at->format, at->offset, at->binding, dyn_stride ? "dynamic, " : "", src_stride[k], conv[k].chunks);
+    }
+    fix->vi.vertexAttributeDescriptionCount = na; fix->vi.pVertexAttributeDescriptions = fix->at;
+    fix->ci.pStages = fix->st; fix->ci.pVertexInputState = &fix->vi;
+    static unsigned long long fixed; unsigned long long nfix = ++fixed; if ((nfix & (nfix - 1)) == 0) VLOG("guest vertex input: %llu pipelines with attributes fetched as bytes", nfix);
+    return 1;
+}
+static void vin_done(VkDevice d, vin_fix_t *fix) {
+    if (fix->tmp) na_real_vkDestroyShaderModule((void *)d, (uint64_t)(uintptr_t)fix->tmp, NULL);
+    fix->tmp = VK_NULL_HANDLE;
+}
+
 int vka_guest_enabled(void) {
     return guest_title_selected(getenv("DM_GUEST_VULKAN"), DM_GAME_ID);
 }
@@ -772,6 +950,7 @@ static void *wrapped(const char *name) {
 #define TR_W(f) if (!strcmp(name, #f)) return (void *)tr_##f;
     TR_W(vkCreateCommandPool) TR_W(vkDestroyCommandPool) TR_W(vkResetCommandPool) TR_W(vkAllocateCommandBuffers) TR_W(vkFreeCommandBuffers)
 #undef TR_W
+    if (!strcmp(name, "vkDestroyShaderModule")) return na_real_vkDestroyShaderModule ? (void *)vin_destroy_module : NULL;   // PEANUTS (fork): drops the kept copy
 #define NA_W(f) if (!strcmp(name, #f)) return na_real_##f ? (void *)na_##f : NULL;
     NA_CREATE(NA_W) NA_DESTROY(NA_W) NA_DESTROY_SELF(NA_W)
 #undef NA_W
@@ -780,6 +959,7 @@ static void *wrapped(const char *name) {
 #undef WRAPPED
 #define WRAPPED_FP(f, ret, params, args) if (!strcmp(name, #f)) return (void *)fp_##f##_bs;
     GUEST_FP(WRAPPED_FP)
+    WRAPPED_FP(vkCreateShaderModule, , , )
     WRAPPED_FP(vkCreateDevice, , , )
     WRAPPED_FP(vkQueueSubmit, , , )
     WRAPPED_FP(vkQueueWaitIdle, , , )

@@ -140,6 +140,15 @@ int main(void) {
         rows = dict(l.split('\t', 1) for l in (root / 'dm/games/0100535012974000/game.tsv').read_text().splitlines() if l and not l.startswith('#') and '\t' in l)
         self.assertEqual(rows.get('fps_limit'), '60')
 
+    def test_vertex_attributes_off_alignment(self):
+        # PEANUTS (fork): an attribute off its component alignment is fetched as bytes (vka_vin_bytes.c); the guest's vertex modules are kept for it
+        src = (Path(__file__).resolve().parents[3] / 'dm/gfx/vk_android/vka_guest.c').read_text()
+        self.assertIn('if (vin_fix(d, &ci[i], fix[i])) { cp[i] = fix[i]->ci; any = 1; }', src)
+        self.assertIn('if (at->offset % cb == 0 && (dyn_stride ? 0 : stride % cb == 0)) continue;', src)
+        self.assertIn('if (r == VK_SUCCESS) vin_keep(*out, ci);', src)
+        self.assertIn('WRAPPED_FP(vkCreateShaderModule, , , )', src)
+        self.assertIn('"vkDestroyShaderModule")) return na_real_vkDestroyShaderModule ? (void *)vin_destroy_module', src)
+
     def test_swapchain_minimum_for_the_guest(self):
         # The guest is told a minimum of at most 3 images (Android 15 and later surfaces say 4), gets its images in turn, and each present
         # goes to the Android image its acquire took: an Android swapchain with more images never hands the guest an index past its own.
@@ -148,8 +157,9 @@ int main(void) {
             b = src[src.index(head):]
             return b[:b.index('\n}\n')]
         caps = body('static VkResult guest_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(')
-        self.assertIn('out->minImageCount > 3', caps)
-        self.assertIn('out->minImageCount = 3;', caps)
+        self.assertIn('const uint32_t cap = switch_min ? 2 : 3;', caps)   # 2 with DM_VK_GUEST_SWITCH_MIN (the Switch's VI surface), else 3
+        self.assertIn('out->minImageCount > cap', caps)
+        self.assertIn('out->minImageCount = cap;', caps)
         acquire = body('static VkResult guest_vkAcquireNextImageKHR(')
         self.assertIn('s->turn++ % s->n', acquire)
         self.assertIn('s->real_of[i] = j;', acquire)
