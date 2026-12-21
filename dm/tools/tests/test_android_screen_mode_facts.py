@@ -35,6 +35,9 @@ _UP_TO = 'Docked is up to 1080p: sharper, but the phone runs hotter.'
 _MORE = 'Docked renders more pixels: sharper, but the phone runs hotter.'
 ADDED_PREFER_HANDHELD = {'010073401175E000', '010077B00E046000', '01004AD014BF0000', '01005FF002E2A000'}
 ADDED_NOTES.update({'010073401175E000': _UP_TO, '010077B00E046000': _UP_TO, '01004AD014BF0000': _MORE, '01005FF002E2A000': _MORE})
+# Super Mario Galaxy 2 (the fork): handheld by default, docked the player's choice (the pointer then from the companion's trackpad as a gyroscope; its game note)
+ADDED_FREE = ADDED_FREE | {'0100FD8022DAA000'}
+ADDED_NOTES['0100FD8022DAA000'] = 'Docked is 1080p: sharper, but the phone runs hotter. The Star Pointer then follows the second screen\'s trackpad as a gyroscope.'
 OLD_FREE = OLD_FREE | ADDED_FREE
 OLD_NOTES = {**OLD_NOTES, **ADDED_NOTES}
 OLD_PREFER_HANDHELD = OLD_PREFER_HANDHELD | ADDED_PREFER_HANDHELD

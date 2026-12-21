@@ -314,6 +314,9 @@ DM_THR	developer	Diagnostics			text			both
 DM_TIME	developer	Game			text			both						
 DM_TIME_OFFSET	developer	Game			text			both						
 DM_TOUCH_LOG	developer	Diagnostics			text			both						
+DM_TP_GYRO	developer	Input			text			both						
+DM_TP_GYRO_X	developer	Input			text			both						
+DM_TP_GYRO_Y	developer	Input			text			both						
 DM_UE_DECODE	internal	Diagnostics			text			both						Mac or iOS only
 DM_UE_FREE_CHECK	developer	Diagnostics			text			both						
 DM_UE_HOST	developer	Diagnostics			text			both						
