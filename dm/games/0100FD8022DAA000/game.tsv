@@ -35,6 +35,9 @@ guest_vulkan	4c4513d976582b4a7a766401a8ea6dbf
 # retrace), so a lower limit would slow the game itself: no 30 fps choice and no thermal_cap. With guest Vulkan the host has no Vulkan device of its own, so its GPU clock
 # floor (DM_VK_GPU_FLOOR*) does not apply: the phone's own DCVS sets the GPU clock, which is what keeps it low when the frame is light
 fps_limit	60
+option	DM_VK_GUEST_SWITCH_MIN	Two-image swapchain	The game asks for two display images, as on the Switch, and stops at boot without this. Restart the game to apply.	restart
+# The game asks for 2 swapchain images and aborts at boot when the surface's minimum is above (Android 13's is 3): README.md, Android
+recommend	any	option.DM_VK_GUEST_SWITCH_MIN=on
 # handheld already (op_mode handheld above, for the touch-screen pointer): handheld renders fewer pixels than docked, the cooler of the two
 
 # ---- Replay defaults ----
