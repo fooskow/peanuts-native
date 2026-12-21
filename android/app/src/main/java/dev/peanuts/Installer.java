@@ -292,7 +292,8 @@ public final class Installer {
             for (int i = 0; i < ids.length(); i++) {
                 String b = ids.optString(i, "").toUpperCase(Locale.ROOT);
                 if (b.isEmpty()) continue;
-                if (host.startsWith(b) || b.startsWith(trimmedHost)) return null;   // a match: same prefix rule as mod_module.cpp's GameModule::Load
+                while (b.length() > 16 && b.endsWith("0")) b = b.substring(0, b.length() - 1);   // both without their zero padding, as mod_module.cpp
+                if (trimmedHost.startsWith(b) || b.startsWith(trimmedHost)) return null;   // a match: same prefix rule as mod_module.cpp's GameModule::Load
             }
             return "this package's module does not list your game's build; it may fail to load (dualscreen/manifest.json's module.build_ids)";
         } catch (Exception e) { return null; }
