@@ -1010,9 +1010,52 @@ static _Atomic int64_t g_tp_rect, g_tp_mode, g_tp_speed = 100;
 static struct { int finger; float px, py, cx, cy; } g_tp = {-1, 0, 0, 0.5f, 0.5f};
 static pthread_mutex_t g_tp_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t g_tp_down_mask;   // the page fingers down now (a finger already down is never taken by the trackpad)
-static void tp_release_locked(void) { if (g_tp.finger >= 0) { g_tp.finger = -1; dm_touch_aux(0, 0, 0); } }
+// PEANUTS (fork): in console (docked) mode a game's pointer is the controller's gyroscope, not the touch screen (Super Mario Galaxy 2's Star Pointer, as on the
+// Switch with a Joy-Con). There the trackpad's finger turns player 1's six-axis sensor instead: its moves are rotation rates (yaw across, pitch down), fed as the
+// phone's own motion (dm_motion_set_switch, the Switch frame, the controller lying flat) by a thread at 200 Hz while the trackpad is up, still samples between
+// moves so the sensor never goes stale. A full sweep across the area is a 50 degree turn (the same angle per page pixel down) at the launcher's motion
+// sensitivity (DM_MOTION_SENS scales these as it scales the phone's: divided out here, so __pn_tp_speed alone sets the speed). DM_TP_GYRO=0 keeps the touch
+// screen in console mode; DM_TP_GYRO_X / DM_TP_GYRO_Y (default 1) scale or flip the two axes. The game's touch screen gets nothing in that mode
+static int tp_gyro_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("DM_TP_GYRO"); on = !(e && *e == '0'); }
+    return on && dm_opmode() == 1;
+}
+static float g_tp_gx, g_tp_gy;   // the turn not yet fed (page fractions, under g_tp_mu)
+static pthread_t g_tp_gyro_th; static _Atomic int g_tp_gyro_started;
+static void *tp_gyro_thread(void *arg) {
+    (void)arg; plat_thread_set_name("pn trackpad gyro");
+    const char *e;
+    float sens = (e = getenv("DM_MOTION_SENS")) && atof(e) > 0 ? (float)atof(e) : 1.f;
+    float sx = (e = getenv("DM_TP_GYRO_X")) && *e ? (float)atof(e) : 1.f, sy = (e = getenv("DM_TP_GYRO_Y")) && *e ? (float)atof(e) : 1.f;
+    const float full = 50.f * 3.14159265f / 180.f;   // radians for a sweep across the area
+    const float acc[3] = {0, 0, -1};
+    struct timespec last; clock_gettime(CLOCK_MONOTONIC, &last);
+    for (;;) {
+        if (!atomic_load(&g_tp_rect) || !atomic_load(&g_present_told)) { struct timespec z = {0, 50000000}; nanosleep(&z, NULL); clock_gettime(CLOCK_MONOTONIC, &last); continue; }
+        struct timespec z = {0, 5000000}; nanosleep(&z, NULL);
+        struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
+        float dt = (float)(now.tv_sec - last.tv_sec) + (float)(now.tv_nsec - last.tv_nsec) * 1e-9f; last = now;
+        if (dt <= 0) continue;
+        pthread_mutex_lock(&g_tp_mu); float gx = g_tp_gx, gy = g_tp_gy; g_tp_gx = g_tp_gy = 0; pthread_mutex_unlock(&g_tp_mu);
+        int64_t r = atomic_load(&g_tp_rect); float rw = (float)(r >> 32 & 0xffff), rh = (float)(r >> 48 & 0xffff);
+        float aspect = rw > 0 ? rh / rw : 9.f / 16.f;
+        // yaw about z (up): a finger to the right turns the controller right, negative about z; pitch about x (right): a finger down tips its front down, negative about x
+        float rot[3] = {-gy * aspect * full * sy / dt / sens, 0, -gx * full * sx / dt / sens};
+        dm_motion_set_switch(0, acc, rot);
+    }
+    return NULL;
+}
+static void tp_gyro_start(void) {
+    int exp = 0;
+    if (atomic_compare_exchange_strong(&g_tp_gyro_started, &exp, 1)) {
+        if (pthread_create(&g_tp_gyro_th, NULL, tp_gyro_thread, NULL)) atomic_store(&g_tp_gyro_started, 0);
+        else { pthread_detach(g_tp_gyro_th); LOG("[peanuts] trackpad: console mode, the finger turns player 1's six-axis sensor (the pointer is the gyroscope there)"); }
+    }
+}
+static void tp_release_locked(void) { if (g_tp.finger >= 0) { g_tp.finger = -1; if (!tp_gyro_on()) dm_touch_aux(0, 0, 0); } }
 static void tp_value(const char *name, int64_t v) {
-    if (!strcmp(name, "__pn_tp_rect")) { atomic_store(&g_tp_rect, v); if (!v) { pthread_mutex_lock(&g_tp_mu); tp_release_locked(); pthread_mutex_unlock(&g_tp_mu); } }
+    if (!strcmp(name, "__pn_tp_rect")) { atomic_store(&g_tp_rect, v); if (v && tp_gyro_on()) tp_gyro_start(); if (!v) { pthread_mutex_lock(&g_tp_mu); tp_release_locked(); pthread_mutex_unlock(&g_tp_mu); } }
     else if (!strcmp(name, "__pn_tp_mode")) atomic_store(&g_tp_mode, v);
     else if (!strcmp(name, "__pn_tp_speed")) atomic_store(&g_tp_speed, v < 10 ? 10 : v > 400 ? 400 : v);
 }
@@ -1040,7 +1083,11 @@ static int tp_touch(int id, float x, float y, int down) {   // 1: the trackpad t
         else {
             float rx = (float)(r & 0xffff), ry = (float)(r >> 16 & 0xffff), rw = (float)(r >> 32 & 0xffff), rh = (float)(r >> 48 & 0xffff);
             if (!r || rw < 8 || rh < 8) tp_release_locked();
-            else {
+            else if (tp_gyro_on()) {   // console mode: the move is a turn (relative in either trackpad mode)
+                float k = (float)atomic_load(&g_tp_speed) / 100.f;
+                g_tp_gx += (px - g_tp.px) / rw * k; g_tp_gy += (py - g_tp.py) / rw * k / (rh / rw);
+                g_tp.px = px; g_tp.py = py;
+            } else {
                 if (atomic_load(&g_tp_mode) == 1) { g_tp.cx = (px - rx) / rw; g_tp.cy = (py - ry) / rh; }
                 else { float k = (float)atomic_load(&g_tp_speed) / 100.f; g_tp.cx += (px - g_tp.px) / rw * k; g_tp.cy += (py - g_tp.py) / rh * k; }
                 g_tp.cx = g_tp.cx < 0 ? 0 : g_tp.cx > 1 ? 1 : g_tp.cx; g_tp.cy = g_tp.cy < 0 ? 0 : g_tp.cy > 1 ? 1 : g_tp.cy;
@@ -1052,8 +1099,10 @@ static int tp_touch(int id, float x, float y, int down) {   // 1: the trackpad t
         float rx = (float)(r & 0xffff), ry = (float)(r >> 16 & 0xffff), rw = (float)(r >> 32 & 0xffff), rh = (float)(r >> 48 & 0xffff);
         if (rw >= 8 && rh >= 8 && px >= rx && py >= ry && px < rx + rw && py < ry + rh) {
             took = 1; g_tp.finger = id; g_tp.px = px; g_tp.py = py;
-            if (atomic_load(&g_tp_mode) == 1) { g_tp.cx = (px - rx) / rw; g_tp.cy = (py - ry) / rh; }
-            dm_touch_aux(1, g_tp.cx, g_tp.cy);
+            if (!tp_gyro_on()) {
+                if (atomic_load(&g_tp_mode) == 1) { g_tp.cx = (px - rx) / rw; g_tp.cy = (py - ry) / rh; }
+                dm_touch_aux(1, g_tp.cx, g_tp.cy);
+            }
         }
     }
     if (!took && id >= 0 && id < 32) { if (down) g_tp_down_mask |= 1u << id; else g_tp_down_mask &= ~(1u << id); }
