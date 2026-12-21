@@ -37,7 +37,7 @@ The update changes `main` only. `subsdk0` `307c150782376a71627df9307a618005`, `s
 
 - `fps_limit 60`: the Switch's rate. It holds the swaps at 60 on a 120 Hz panel and makes 60 the active cap for the adaptive GPU floor (`DM_VK_GPU_FLOOR_AUTO`, the host's default on the AYN Thor with Turnip). A 2D frame leaves the GPU most of its 16.7 ms, so the floor stays low.
 - `screen_mode always`: handheld by default; docked stays a choice.
-- `option DM_VK_GPU_FLOOR_AUTO`: the player can turn the adaptive clock off in Game settings > Game options if frames drop.
+- `option DM_VK_GPU_FLOOR_AUTO` with `recommend any option.DM_VK_GPU_FLOOR_AUTO=on`: on by default for this game (a run of Rayman Legends on the AYN Thor with Turnip showed the option off by default and the GPU floor at the highest clock every frame); the player can turn it off in Game settings > Game options if frames drop.
 - `baseline 3`: the newest default gates (less CPU work per frame).
 - No lower limit and no `thermal_cap`: whether UbiArt steps its game by frame or by the time that passed is not checked, and a game that counts frames runs slow at 30.
 

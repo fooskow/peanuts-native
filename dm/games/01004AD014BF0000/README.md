@@ -48,7 +48,7 @@ The rows that keep the phone cool, as in the fork's other profiles (Spyro Reigni
 
 - `fps_limit 30`: the game's own rate. It makes 30 the active cap, so the adaptive GPU floor (`DM_VK_GPU_FLOOR_AUTO`, the host's default on the AYN Thor with Turnip) aims at a 33.3 ms frame instead of 16.7 ms and holds lower clocks when a frame has time to spare (`vka_dev.c` `vka_cap_period_clamp`).
 - `screen_mode always`: handheld by default; docked stays a choice in the launcher.
-- `option DM_VK_GPU_FLOOR_AUTO`: the player can turn the adaptive clock off in Game settings > Game options if frames drop.
+- `option DM_VK_GPU_FLOOR_AUTO` with `recommend any option.DM_VK_GPU_FLOOR_AUTO=on`: on by default for this game (a run of Rayman Legends on the AYN Thor with Turnip showed the option off by default and the GPU floor at the highest clock every frame); the player can turn it off in Game settings > Game options if frames drop.
 - `thermal_cap 1`: a limit above 30, if the player picks one, holds 30 while Android reports a severe thermal status.
 - `baseline 3`: the newest default gates, which cut CPU work per frame.
 

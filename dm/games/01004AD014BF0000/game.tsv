@@ -48,6 +48,9 @@ fps_limit	30
 # Handheld by default (docked stays a choice): the game renders fewer pixels in handheld mode, which is most of the GPU's work in the open zone
 screen_mode	always	Docked renders more pixels: sharper, but the phone runs hotter.
 option	DM_VK_GPU_FLOOR_AUTO	Adaptive GPU clock	The GPU clock follows what each frame needs instead of staying at the top. Cooler and longer battery, turn off if frames drop	live
+# on by default for this game, as for Crash Bandicoot 4: a run on the AYN Thor with Turnip (Rayman Legends, 2026-12-21) showed the option off by default and the KGSL floor at
+# the highest clock for every frame ("GPU clock floor (KGSL): 100 % (highest)"); README.md, Power
+recommend	any	option.DM_VK_GPU_FLOOR_AUTO=on
 # a frame limit above 30, if the player picks one, holds 30 while Android reports a severe thermal status
 thermal_cap	1
 

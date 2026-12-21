@@ -81,7 +81,7 @@ The profile is set for a cool, quiet phone, as the Switch plays it:
 
 - **30 fps, the game's own rate.** The game runs at 30 fps on the Switch, paced by `rhi.SyncInterval`. `fps_limit 30` holds it there and makes 30 the active cap, so the GPU floor (`vka_dev.c`, `vka_cap_period_clamp`) aims at the 33.3 ms period instead of 16.7 ms: frames that fit 33.3 ms let the clock fall. Unreal steps by the time between frames, so the limit does not change the game's speed. The launcher's frame limit list still offers more.
 - **Handheld by default** (`screen_mode always`): Unreal renders for 720p, about half the pixels of docked's 1080p. Docked stays a choice.
-- **Adaptive GPU clock** (Game settings > Game options, `DM_VK_GPU_FLOOR_AUTO`, live): the GPU clock follows each frame's need instead of staying at the top. On the AYN Thor with Turnip it is already the host's default; the option matters on the system driver, where the fixed floor is the default.
+- **Adaptive GPU clock** (Game settings > Game options, `DM_VK_GPU_FLOOR_AUTO`, live): the GPU clock follows each frame's need instead of staying at the top. On by default for this game (`recommend any option.DM_VK_GPU_FLOOR_AUTO=on`): a run of Rayman Legends on the AYN Thor with Turnip showed the option off by default and the GPU floor at the highest clock every frame.
 - **`thermal_cap 1`**: a frame limit above 30, if the player picks one, holds 30 while Android reports a severe thermal status.
 
 Not measured: clocks, temperature and frame times (open).
