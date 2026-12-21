@@ -30,6 +30,19 @@
 #include "core/mods/mod_runtime.h"
 #include "video_core/gpu.h"
 
+// PEANUTS (fork): the host's own values for a companion module, by name "__pn_<...>" (peanuts_rt.h pn_rt_set_host_values): a module's
+// publish of such a name goes to the host too, and its get_i64 of one is answered by the host first. Set once by the host before any
+// module runs; read on the tick thread
+extern "C" {
+static void (*pn_hv_publish)(const char*, int64_t);
+static int (*pn_hv_query)(const char*, int64_t*);
+void pn_rt_hv_install(void (*publish)(const char*, int64_t), int (*query)(const char*, int64_t*)) {
+    pn_hv_publish = publish;
+    pn_hv_query = query;
+}
+}
+static bool PnHostName(const char* name) { return name != nullptr && std::strncmp(name, "__pn_", 5) == 0; }
+
 namespace Core::Mods {
 namespace {
 constexpr size_t MaxRead = 64 * 1024 * 1024;
@@ -299,6 +312,9 @@ void ModRuntime::InitializeGameModule() {
     module_host.end_output = [](void*) {};
     module_host.publish_i64 = [](void* p, const char* name, s64 value) {
         auto& rt = *static_cast<ModRuntime*>(p);
+        if (PnHostName(name) && pn_hv_publish != nullptr) {
+            pn_hv_publish(name, value); // PEANUTS (fork): the host's own value (above)
+        }
         if (rt.module_snapshot && ValidString(name, MaxName)) {
             rt.module_snapshot->ints[name] = value;
         }
@@ -380,6 +396,12 @@ void ModRuntime::InitializeGameModule() {
         }
         if (std::strcmp(name, "__relocation_delta") == 0) {
             return rt.nce_vtable_delta;
+        }
+        if (PnHostName(name) && pn_hv_query != nullptr) { // PEANUTS (fork): the host's own value (above)
+            int64_t v = 0;
+            if (pn_hv_query(name, &v) != 0) {
+                return v;
+            }
         }
         if (const auto source = SourceQuery(rt, name)) {
             return *source;

@@ -5,6 +5,7 @@
 #include <stdint.h>
 typedef struct { uint32_t id; float x, y; } dm_touch;
 void dm_touch_set(const dm_touch *t, int n);
+void dm_touch_aux(int down, float x, float y);   // PEANUTS (fork): a companion trackpad's finger (id 15)
 int touch_fill(void *out, uint64_t now_ns);
 static int fails, cases;
 typedef struct { int64_t dt; uint32_t attr; int32_t fid, x, y; } want_pt;
@@ -55,6 +56,18 @@ int main(void) {
     dm_touch_set(NULL, 0); e.x = 0.5f; e.y = 0.5f; dm_touch_set(&e, 1);
     expect("re-press: the old End first (320, 180)", T0 + 233333338, 15, 1, (want_pt[]){{16666667, 2, 3, 320, 180}});
     expect("re-press: then the new Start (640, 360)", T0 + 250000005, 16, 1, (want_pt[]){{16666667, 1, 3, 640, 360}});
+    // 8 PEANUTS (fork): the companion trackpad's finger (dm_touch_aux, id 15) and a front-end finger at the same time: a push from either side keeps the other's finger
+    dm_touch_set(NULL, 0); touch_fill((uint8_t[0x290]){0}, T0 + 266666672);               // sample 17: End of id 3
+    dm_touch_aux(1, 0.5f, 0.5f);
+    expect("aux finger: Start as id 15 (640, 360)", T0 + 283333339, 18, 1, (want_pt[]){{16666667, 1, 15, 640, 360}});
+    dm_touch f = {0, 0.25f, 0.25f}; dm_touch_set(&f, 1);
+    expect("a front-end finger down keeps the aux finger (0:(320,180) 15:(640,360))", T0 + 300000006, 19, 2, (want_pt[]){{16666667, 1, 0, 320, 180}, {16666667, 0, 15, 640, 360}});
+    dm_touch_aux(1, 0.75f, 0.25f);
+    expect("the aux finger moves, the front-end finger stays (0:(320,180) 15:(960,180))", T0 + 316666673, 20, 2, (want_pt[]){{16666667, 0, 0, 320, 180}, {16666667, 0, 15, 960, 180}});
+    dm_touch_aux(0, 0, 0);
+    expect("the aux finger lifts: End for 15, 0 still down", T0 + 333333340, 21, 2, (want_pt[]){{16666667, 0, 0, 320, 180}, {16666667, 2, 15, 960, 180}});
+    dm_touch_set(NULL, 0);
+    expect("then the front-end finger's End", T0 + 350000007, 22, 1, (want_pt[]){{16666667, 2, 0, 320, 180}});
     printf("== %d checks, %d failed ==\n", cases, fails);
     return fails != 0;
 }

@@ -244,6 +244,12 @@ int pn_rt_frame(PnRt* rt, uint32_t* w, uint32_t* h, uint32_t* out_rgba, size_t o
 /// drag-and-drop) work exactly as on a real second screen. `down` false removes that finger.
 void pn_rt_touch(PnRt* rt, uint32_t finger_id, uint32_t x, uint32_t y, int down);
 
+/// PEANUTS (fork): the host's own values for a companion module. A module's publish_i64 of a name that starts with "__pn_" is passed to
+/// `publish` as well, and its get_i64 of such a name asks `query` first (1 = answered with *value, 0 = not the host's: the runtime answers as
+/// usual). The host's services for a companion live behind these names (dm/peanuts/peanuts.c: a trackpad on the second screen that moves the
+/// game's touch pointer). Call once before the first module runs; NULL removes them.
+void pn_rt_hv_install(void (*publish)(const char* name, int64_t value), int (*query)(const char* name, int64_t* value));
+
 /// Switches to the page with this manifest id (e.g. "gear"). Returns 1 when found.
 int pn_rt_set_page(PnRt* rt, const char* page_id);
 

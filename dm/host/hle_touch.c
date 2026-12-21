@@ -40,11 +40,30 @@ static void touch_apply(const dm_touch *t, int n) {
 // The front ends' touches (the Mac mouse, the iPhone's screen) go through dm_touch_set, which DM_REC sees (hle_hid.c sets the observer); DM_KEYS and DM_CTL touch through
 // dm_touch_script, which it does not, so a recording never holds scripted input
 void (*_Atomic dm_touch_observer)(const dm_touch *t, int n);
+// PEANUTS (fork): one more finger from outside the game's screen, a companion's trackpad on the second screen (dm_touch_aux, front.h). The set a front end or a script
+// pushed last is kept, and every push applies it together with the aux finger, so a push from one side never lifts the other's finger. The aux finger is id AUX_ID; a
+// front-end finger with that id gives way to it while it is down
+#define AUX_ID 15
+static pthread_mutex_t g_auxl = PTHREAD_MUTEX_INITIALIZER;
+static dm_touch g_last[16]; static int g_last_n; static int g_aux_down; static float g_aux_x, g_aux_y;
+static void touch_push(const dm_touch *t, int n, int from_front) {   // under g_auxl
+    if (from_front) { g_last_n = 0; for (int i = 0; i < n && g_last_n < 16; i++) g_last[g_last_n++] = t[i]; }
+    dm_touch all[17]; int k = 0;
+    for (int i = 0; i < g_last_n; i++) if (!(g_aux_down && g_last[i].id == AUX_ID)) all[k++] = g_last[i];
+    if (g_aux_down) all[k++] = (dm_touch){AUX_ID, g_aux_x, g_aux_y};
+    touch_apply(all, k);
+}
 void dm_touch_set(const dm_touch *t, int n) {
-    touch_apply(t, n);
+    pthread_mutex_lock(&g_auxl); touch_push(t, n, 1); pthread_mutex_unlock(&g_auxl);
     void (*o)(const dm_touch *, int) = atomic_load_explicit(&dm_touch_observer, memory_order_relaxed); if (o) o(t, n);
 }
-void dm_touch_script(const dm_touch *t, int n) { touch_apply(t, n); }
+void dm_touch_script(const dm_touch *t, int n) { pthread_mutex_lock(&g_auxl); touch_push(t, n, 1); pthread_mutex_unlock(&g_auxl); }
+void dm_touch_aux(int down, float x, float y) {
+    pthread_mutex_lock(&g_auxl);
+    g_aux_down = down != 0; g_aux_x = x < 0 ? 0 : x > 0.9999f ? 0.9999f : x; g_aux_y = y < 0 ? 0 : y > 0.9999f ? 0.9999f : y;
+    touch_push(NULL, 0, 0);
+    pthread_mutex_unlock(&g_auxl);
+}
 
 static int32_t clampi(float v, int hi) { int32_t r = (int32_t)(v * (float)(hi + 1)); return r < 0 ? 0 : r > hi ? hi : r; }
 // Fill one TouchScreenState<max> (out is 0x10 + 0x28 · max bytes; max 1–16); now_ns is used for delta_time. Returns the number of touch points written.

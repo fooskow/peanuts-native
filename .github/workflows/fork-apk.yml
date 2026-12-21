@@ -37,7 +37,7 @@ jobs:
   host-tests:
     # the host builds only for Android arm64 now (dm/host/plat/plat.h, upstream 0.2): the tests are built with the NDK's clang for aarch64-linux-android, linked
     # statically, and run under qemu's user-mode emulation on a Linux runner (the macOS job could no longer build them, and its runners often never started)
-    name: Host unit test t_fpslock (Crash Bandicoot 4's profile)
+    name: Host unit tests t_fpslock (Crash Bandicoot 4's profile) and t_touch
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -56,6 +56,9 @@ jobs:
           # t_fpslock links four plat.h services the Android host defines in plat_android.c with the whole host: t_plat_stub.c has them alone
           make -C dm/host/tests GAME=010073401175E000 CLANG="$CC $GITHUB_WORKSPACE/dm/host/tests/t_plat_stub.c" build/t_fpslock
           qemu-aarch64-static dm/host/tests/build/t_fpslock
+          # the touch screen with a companion trackpad's finger (hle_touch.c dm_touch_aux, Super Mario Galaxy 2's companion)
+          make -C dm/host/tests GAME=010073401175E000 CLANG="$CC" build/t_touch
+          qemu-aarch64-static dm/host/tests/build/t_touch
           # t_heap_size is left out: upstream's hle_svc.c does not build for Android with that test's -Werror (uint64_t printed with %llx, process_vm_readv undeclared),
           # a test of upstream's own that the fork does not change
           echo "host tests passed"

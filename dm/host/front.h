@@ -49,6 +49,8 @@ void dm_host_preload_start(int argc, char **argv);
 typedef struct { uint32_t id; float x, y; } dm_touch;
 void dm_touch_set(const dm_touch *t, int n);
 void dm_touch_script(const dm_touch *t, int n);   // scripted touches (DM_KEYS, DM_CTL; hle_hid.c): as dm_touch_set, but never recorded by DM_REC
+// PEANUTS (fork): a finger from a companion's trackpad on the second screen (dm/peanuts/peanuts.c): down 0 lifts it. Kept apart from the front end's set (hle_touch.c), never recorded by DM_REC
+void dm_touch_aux(int down, float x, float y);
 
 // Save not written (called by the host's hle_fs.c; the iOS front end provides a strong implementation of the same name that shows the native prompt "Not enough storage. Progress was not saved"; the default weak implementation only logs).
 // Timing: when a save write fails (disk full etc.) within one of the game's save transactions (between two Commits), so that this Commit is refused and the previously committed save is unchanged, it is called once per refused transaction;

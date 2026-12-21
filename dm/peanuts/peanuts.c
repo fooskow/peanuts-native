@@ -858,6 +858,7 @@ static void rt_start(void) {
     c.guest.stop = rt_guest_stop; c.guest.resume = rt_guest_resume; c.guest.stopped_in = rt_guest_stopped_in;
     c.log = rt_log; c.log_level = 2;
     { static int hooked; if (!hooked) { hooked = 1; dm_fault_hook_register(rt_read_fault); } }   // before the first read (rt_copy)
+    pn_rt_hv_install(tp_value, tp_query);   // PEANUTS (fork): the host's values for a companion (the trackpad, nxhost_peanuts_touch)
     g_rt = pn_rt_create(&c);
     if (g_rt) atomic_store(&dm_pad_gate, rt_pad_gate);   // from now on the game's pad reads pass the runtime's gate (a no-op until a package turns controller focus on)
     atomic_store(&g_rt_state, g_rt ? 1 : 3);
@@ -995,7 +996,71 @@ int nxhost_peanuts_frame(void *out_rgba, int w, int h) {
 
 void nxhost_peanuts_frame_again(void) { pthread_mutex_lock(&g_frame_mu); if (g_frame) g_frame_new = 1; pthread_mutex_unlock(&g_frame_mu); }   // (peanuts.h)
 
-void nxhost_peanuts_touch(int id, float x, float y, int down) { if (g_rt && x >= 0 && y >= 0) pn_rt_touch(g_rt, (uint32_t)id, (uint32_t)x, (uint32_t)y, down); }
+// PEANUTS (fork): a trackpad on the second screen for the game's touch pointer (Super Mario Galaxy 2's Star Pointer, which is the touch screen in handheld mode).
+// A companion module asks for it by publishing "__pn_tp_rect" (the area in page pixels, packed x | y << 16 | w << 32 | h << 48; 0: none), "__pn_tp_mode"
+// (0 relative: the finger moves the pointer from where it was, as a laptop's trackpad; 1 direct: the area is the game's screen) and "__pn_tp_speed" (percent).
+// A finger that goes down in the area is the trackpad's until it lifts, and the page never sees it: while it is down the game has one more finger
+// (hle_touch.c dm_touch_aux) at the pointer. The module reads "__pn_tp_host" (1: this host has the trackpad), "__pn_tp_down" and "__pn_tp_cursor" (x | y << 16,
+// 0..65535). Everything here runs on the launcher's touch thread, except the values, which the tick thread writes
+void dm_touch_aux(int down, float x, float y);   // hle_touch.c (front.h)
+static _Atomic int64_t g_tp_rect, g_tp_mode, g_tp_speed = 100;
+static struct { int finger; float px, py, cx, cy; } g_tp = {-1, 0, 0, 0.5f, 0.5f};
+static pthread_mutex_t g_tp_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t g_tp_down_mask;   // the page fingers down now (a finger already down is never taken by the trackpad)
+static void tp_release_locked(void) { if (g_tp.finger >= 0) { g_tp.finger = -1; dm_touch_aux(0, 0, 0); } }
+static void tp_value(const char *name, int64_t v) {
+    if (!strcmp(name, "__pn_tp_rect")) { atomic_store(&g_tp_rect, v); if (!v) { pthread_mutex_lock(&g_tp_mu); tp_release_locked(); pthread_mutex_unlock(&g_tp_mu); } }
+    else if (!strcmp(name, "__pn_tp_mode")) atomic_store(&g_tp_mode, v);
+    else if (!strcmp(name, "__pn_tp_speed")) atomic_store(&g_tp_speed, v < 10 ? 10 : v > 400 ? 400 : v);
+}
+static int tp_query(const char *name, int64_t *v) {
+    if (!strcmp(name, "__pn_tp_host")) { *v = 1; return 1; }
+    if (!strcmp(name, "__pn_tp_down")) { pthread_mutex_lock(&g_tp_mu); *v = g_tp.finger >= 0; pthread_mutex_unlock(&g_tp_mu); return 1; }
+    if (!strcmp(name, "__pn_tp_cursor")) { pthread_mutex_lock(&g_tp_mu); *v = (int64_t)(g_tp.cx * 65535.f) | (int64_t)(g_tp.cy * 65535.f) << 16; pthread_mutex_unlock(&g_tp_mu); return 1; }
+    return 0;
+}
+// page pixels (1240 x 1080) of a touch in panel pixels: the page is fitted whole into the panel and centred, as the runtime fits it (TouchRect)
+static void tp_page(float x, float y, float *px, float *py) {
+    int pw = atomic_load(&g_panel_w), ph = atomic_load(&g_panel_h);
+    if (pw <= 0 || ph <= 0) { *px = x; *py = y; return; }
+    float s = (float)pw / 1240.f < (float)ph / 1080.f ? (float)pw / 1240.f : (float)ph / 1080.f;
+    *px = (x - ((float)pw - 1240.f * s) / 2) / s; *py = (y - ((float)ph - 1080.f * s) / 2) / s;
+}
+static int tp_touch(int id, float x, float y, int down) {   // 1: the trackpad took this event
+    int64_t r = atomic_load(&g_tp_rect);
+    float px, py; tp_page(x, y, &px, &py);
+    pthread_mutex_lock(&g_tp_mu);
+    int took = 0;
+    if (g_tp.finger == id) {
+        took = 1;
+        if (!down) tp_release_locked();
+        else {
+            float rx = (float)(r & 0xffff), ry = (float)(r >> 16 & 0xffff), rw = (float)(r >> 32 & 0xffff), rh = (float)(r >> 48 & 0xffff);
+            if (!r || rw < 8 || rh < 8) tp_release_locked();
+            else {
+                if (atomic_load(&g_tp_mode) == 1) { g_tp.cx = (px - rx) / rw; g_tp.cy = (py - ry) / rh; }
+                else { float k = (float)atomic_load(&g_tp_speed) / 100.f; g_tp.cx += (px - g_tp.px) / rw * k; g_tp.cy += (py - g_tp.py) / rh * k; }
+                g_tp.cx = g_tp.cx < 0 ? 0 : g_tp.cx > 1 ? 1 : g_tp.cx; g_tp.cy = g_tp.cy < 0 ? 0 : g_tp.cy > 1 ? 1 : g_tp.cy;
+                g_tp.px = px; g_tp.py = py;
+                dm_touch_aux(1, g_tp.cx, g_tp.cy);
+            }
+        }
+    } else if (down && id >= 0 && id < 32 && !(g_tp_down_mask & 1u << id) && g_tp.finger < 0 && r) {
+        float rx = (float)(r & 0xffff), ry = (float)(r >> 16 & 0xffff), rw = (float)(r >> 32 & 0xffff), rh = (float)(r >> 48 & 0xffff);
+        if (rw >= 8 && rh >= 8 && px >= rx && py >= ry && px < rx + rw && py < ry + rh) {
+            took = 1; g_tp.finger = id; g_tp.px = px; g_tp.py = py;
+            if (atomic_load(&g_tp_mode) == 1) { g_tp.cx = (px - rx) / rw; g_tp.cy = (py - ry) / rh; }
+            dm_touch_aux(1, g_tp.cx, g_tp.cy);
+        }
+    }
+    if (!took && id >= 0 && id < 32) { if (down) g_tp_down_mask |= 1u << id; else g_tp_down_mask &= ~(1u << id); }
+    pthread_mutex_unlock(&g_tp_mu);
+    return took;
+}
+void nxhost_peanuts_touch(int id, float x, float y, int down) {
+    if (g_rt && tp_touch(id, x, y, down)) return;   // PEANUTS (fork): the trackpad's finger (above)
+    if (g_rt && x >= 0 && y >= 0) pn_rt_touch(g_rt, (uint32_t)id, (uint32_t)x, (uint32_t)y, down);
+}
 
 // The page view's size in pixels (the launcher, when the view is laid out and when it changes). From then on touches are in these pixels (pn_rt_touch scales panel
 // pixels to the page), where before they were in page pixels over the fixed 1240 x 1080
@@ -1007,7 +1072,7 @@ void nxhost_peanuts_panel(int w, int h) {
 
 // The page's window is shown (1) or gone (0), told by the launcher (dev.peanuts.CompanionPresentation onStart / onStop, dev.peanuts.Companion away / back). The tick
 // thread puts it together with the window's polls and tells the runtime (rt_thread); a finger that was down when the window went is released then
-void nxhost_peanuts_present(int shown) { atomic_store(&g_present_told, shown != 0); }   // taken up by the tick thread at its next tick (within 17 ms; after a pause, at the first tick)
+void nxhost_peanuts_present(int shown) { atomic_store(&g_present_told, shown != 0); if (!shown) { pthread_mutex_lock(&g_tp_mu); tp_release_locked(); g_tp_down_mask = 0; pthread_mutex_unlock(&g_tp_mu); } }   // PEANUTS (fork): the trackpad's finger lifts with the page   // taken up by the tick thread at its next tick (within 17 ms; after a pause, at the first tick)
 
 size_t nxhost_peanuts_snapshot(char *out, size_t n) {
     if (!out || !n) return 0;
