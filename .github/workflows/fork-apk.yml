@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       games:
-        description: 'Title IDs in the APK, comma-separated (each needs dm/games/<id>); empty: every game of the release (gradle.properties nxGames), Crash Bandicoot 4, Windswept and Spyro Reignited Trilogy'
+        description: 'Title IDs in the APK, comma-separated (each needs dm/games/<id>); empty: every game of the release (gradle.properties nxGames), Crash Bandicoot 4, Windswept, Spyro Reignited Trilogy, Sonic Frontiers and Rayman Legends'
         default: ''
       suffix:
         description: 'Application id suffix (lower-case letters and digits)'
@@ -96,7 +96,7 @@ jobs:
       - name: Games
         run: |
           set -euo pipefail
-          if [ -n "$GAMES_IN" ]; then G="$GAMES_IN"; else G="$(sed -n 's/^nxGames=//p' android/app/gradle.properties),010073401175E000,0100B3202490A000,010077B00E046000"; fi
+          if [ -n "$GAMES_IN" ]; then G="$GAMES_IN"; else G="$(sed -n 's/^nxGames=//p' android/app/gradle.properties),010073401175E000,0100B3202490A000,010077B00E046000,01004AD014BF0000,01005FF002E2A000"; fi
           G="$(echo "$G" | tr ',' '\n' | awk 'NF && !seen[$0]++' | paste -sd, -)"
           echo "GAMES=$G" >> "$GITHUB_ENV"; echo "$(echo "$G" | tr ',' '\n' | wc -l) games"
       - name: Versions
