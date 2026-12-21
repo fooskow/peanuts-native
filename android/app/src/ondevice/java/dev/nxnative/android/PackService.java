@@ -706,8 +706,10 @@ public final class PackService extends Service {
                 return;
             }
             dropOtherSplitScans(j);
-            if (j.apkChanged()) {
-                stepLog(j, "the job's shaders are from another app version: translating them again");
+            boolean staleSplit = j.staleSplit();
+            if (staleSplit || j.apkChanged()) {
+                stepLog(j, staleSplit ? "the saved split predates DLC discovery for this input: scanning again"
+                        : "the job's shaders are from another app version: translating them again");
                 j.resetChainSteps();
                 j.deleteResults(this);
                 Job.deleteTree(new File(j.dir(), "lib"));
@@ -1237,12 +1239,16 @@ public final class PackService extends Service {
                         argv = java.util.Arrays.copyOf(argv, argv.length + 1);
                         argv[argv.length - 1] = String.join("\u001f", aocPaths);
                     }
+                } else {
+                    argv = java.util.Arrays.copyOf(argv, argv.length + 2);
+                    argv[argv.length - 2] = "--dump";
+                    argv[argv.length - 1] = dump.getPath();
                 }
                 // PEANUTS end
                 break;
             case "shaders": {
                 // the split went (a finished job deletes it; an APK update then translates again), or it is not complete (no marker; also an older build's split/): split first
-                if (!Outputs.complete(split)) {
+                if (!j.splitComplete()) {
                     if (checking) return "no split to check with";   // PEANUTS: the check changes nothing of the job (checkKept)
                     j.stepState("split", "pending");
                     return "interrupted";
@@ -1450,6 +1456,19 @@ public final class PackService extends Service {
         PackEngine.setenv("DMSH_VK_WORKER", pyLib == null ? "" : "/system/bin/linker64 " + new File(PackNative.repo().getParentFile(), "python/bin/nxpack_worker").getPath());   // PEANUTS
         PackEngine.setenv("DMSH_VK_WORKERS", String.valueOf(pyLib == null ? 1 : shaderWorkers));   // PEANUTS
         PackEngine.setenv("PN_HOLD_FILE", holdFile().getPath());   // PEANUTS: the heat pause holds the tool where it is (hold, #803)
+        // PEANUTS begin: shaders the host saved on this phone (DM_NVN_SHDUMP=<app files>/nvn_shdump: <key>.ctl + <key>.code) go to the split, which reads them as
+        // nvn_dumps. A game may bind at run time shaders its own files do not hold in a form any reader decodes yet (Teenage Mutant Ninja Turtles: Shredder's
+        // Revenge, 0100BB8017F24000: 12 of its 17 shaders live in its .zxnb container, and without the save the split lacks them, so the library has no program for
+        // the frame and the game draws black over its own sound). The folder is where env-<title ID>.txt tells the game to save; env.txt below still wins.
+        File shd = new File(getExternalFilesDir(null), "nvn_shdump");
+        if (!PackEngine.ENV.containsKey("DM_NVN_SHDUMP_DIR")) {
+            String[] saved = shd.list();
+            if (shd.isDirectory() && saved != null && saved.length > 0) {
+                PackEngine.setenv("DM_NVN_SHDUMP_DIR", shd.getPath());
+                Files.write(log.toPath(), ("[shdump] DM_NVN_SHDUMP_DIR=" + shd.getPath() + " (" + saved.length + " files)\n").getBytes(StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND);
+            }
+        }
+        // PEANUTS end
         // Tests: ondevice/env.txt, KEY=VALUE lines, overrides any of the above for the tools (e.g. DMSH_VK_XLATE_J=6 to compare the translator's threads)
         File envFile = new File(od, "env.txt");
         if (envFile.isFile()) for (String l : Files.readAllLines(envFile.toPath(), StandardCharsets.UTF_8)) {

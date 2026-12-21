@@ -429,6 +429,9 @@ Say what was not checked too.
   `--body` for its description). `--logs <log, folder or zip>` (repeatable; `--fetch` with `--body` also reads the attachments the body links to) checks the
   device runs against the evidence tiers (Device evidence, above): a new game's run log, no Turnip 27.0.0-R3, the build against the head, for Tier B a Turnip
   run of 10 minutes, and a `.keys` per driver.
+- **Answer the `pr_ready.py` warnings too**, not only what it exits 1 on: a missing docs entry, C logic with no test
+  touched and an every-game change without its regression run are what review sends back. Independent changes go in
+  separate pull requests even when they share a game or a file, each with its own docs entry and evidence.
 
 ### Publishing rules (strict, checked before every push)
 
