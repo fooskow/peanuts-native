@@ -258,6 +258,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Prince of Persia: The Lost Crown](0100210019428000/README.md) | `0100210019428000` | 1.4.2 | 16.2.4 | Unity 2021.3.29f1 IL2CPP | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Professor Layton and the New World of Steam](01007E301AA90000/README.md) | `01007E301AA90000` | 1.0.1 | 21.4.2 | Unreal Engine 5.8.1 (IoStore) | NVN <!-- PEANUTS: Peanuts-only profile, not yet run on a phone --> |
 | [Raging Loop](010020400E1C2000/README.md) | `010020400E1C2000` | 1.0.0 (base) | 7.3.2 | Unity 2018.3.10f1 IL2CPP | NVN |
+| [Rayman Legends Definitive Edition](01005FF002E2A000/README.md) | `01005FF002E2A000` | 1.0, 1.2 (provisional) | 1.3.1 | UbiArt Framework | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
 | [Red Dead Redemption](01007820196A6000/README.md) | `01007820196A6000` | v458752 | 15.3.2 | Rockstar RAGE | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Resident Evil 4](010099A00BC1E000/README.md) | `010099A00BC1E000` | v131072 | 5.4.0 | Capcom's RE4 HD code on nn::gfx (CRI Atom / Mana) | NVN |
 | [Resident Evil 6](01002A000CD48000/README.md) | `01002A000CD48000` | 2.0.0 | 6.5.0 | Capcom MT Framework | NVN <!-- PEANUTS(upstream-candidate) --> |
