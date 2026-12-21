@@ -4,6 +4,7 @@
 // Initialize, Finalize, GetSampleRate, GetChannelCount, Reset, DecodeInterleaved); the game allocates 0x40 bytes and the software object is 0x30 bytes.
 #include "hle.h"
 #include <stdatomic.h>   // PEANUTS: (the init log count)
+#include <stdbool.h>   // HardwareOpusDecoder::IsInitialized
 
 HLE_FORCE("_ZN2nn5codec19HardwareOpusDecoderC1Ei", "hwopus service; replaced by the SDK software OpusDecoder (same IOpusDecoder virtual interface)",
           void, h_codec_HwOpusCtor, void *self, int option) {
@@ -43,6 +44,33 @@ static int popus_on(void) {
 }
 static popus *popus_of(const void *hw) { popus *p = objmap_get(hw); return p && p->magic == POPUS_MAGIC ? p : NULL; }
 // PEANUTS end
+// The member functions of the same class, called directly (not through the vtable) by a game built with SDK 1.x (Rayman Legends Definitive Edition, SDK 1.3.1: main imports
+// HardwareOpusDecoder::GetWorkBufferSize, Initialize, DecodeInterleaved and Finalize). The sdk's own open hwopus through CreateHardwareOpusDecoderManagerByHipc, and the game
+// stopped at its first sound ("the game connects to service hwopus itself", then a Break in sm). The constructor above already made the object a software OpusDecoder (SDK 1.3.1:
+// the software object takes 0x28 bytes of the hardware one's 0x30, and both vtables have the same 11 slots), so each call goes to the OpusDecoder member of the same name.
+static void *opus_member(const char *hw_name, const char *soft_name) { void *f = guest_sym(soft_name); if (!f) die("sdk lacks %s (for %s)", soft_name, hw_name); return f; }
+#define OPUS_MEMBER(hw, soft, ret, cname, params, args) \
+    HLE_FORCE(hw, "hwopus service; the software OpusDecoder member of the same name", ret, cname, params) { \
+        static ret (*f)(params); if (!f) f = opus_member(hw, soft); return f(args); }
+#define P(...) __VA_ARGS__
+OPUS_MEMBER("_ZNK2nn5codec19HardwareOpusDecoder17GetWorkBufferSizeEii", "_ZNK2nn5codec11OpusDecoder17GetWorkBufferSizeEii", size_t, h_codec_HwOpusMemWorkSize,
+            P(const void *self, int rate, int ch), P(self, rate, ch))
+OPUS_MEMBER("_ZN2nn5codec19HardwareOpusDecoder10InitializeEiiPvm", "_ZN2nn5codec11OpusDecoder10InitializeEiiPvm", uint32_t, h_codec_HwOpusMemInit,
+            P(void *self, int rate, int ch, void *buf, size_t size), P(self, rate, ch, buf, size))
+OPUS_MEMBER("_ZN2nn5codec19HardwareOpusDecoder17DecodeInterleavedEPmPiPsmPKvm", "_ZN2nn5codec11OpusDecoder17DecodeInterleavedEPmPiPsmPKvm", uint32_t, h_codec_HwOpusMemDecode,
+            P(void *self, size_t *consumed, int *samples, int16_t *out, size_t out_size, const void *in, size_t in_size), P(self, consumed, samples, out, out_size, in, in_size))
+OPUS_MEMBER("_ZN2nn5codec19HardwareOpusDecoder6DecodeEPmPiPPsimPKvm", "_ZN2nn5codec11OpusDecoder6DecodeEPmPiPPsimPKvm", uint32_t, h_codec_HwOpusMemDecodePlanar,
+            P(void *self, size_t *consumed, int *samples, int16_t **out, int nout, size_t out_size, const void *in, size_t in_size), P(self, consumed, samples, out, nout, out_size, in, in_size))
+HLE_FORCE("_ZN2nn5codec19HardwareOpusDecoder8FinalizeEv", "hwopus service; the software OpusDecoder member of the same name", void, h_codec_HwOpusMemFini, void *self) {
+    static void (*f)(void *); if (!f) f = opus_member("_ZN2nn5codec19HardwareOpusDecoder8FinalizeEv", "_ZN2nn5codec11OpusDecoder8FinalizeEv"); f(self);
+}
+OPUS_MEMBER("_ZN2nn5codec19HardwareOpusDecoder10SetContextEPKvm", "_ZN2nn5codec11OpusDecoder10SetContextEPKvm", uint32_t, h_codec_HwOpusMemContext,
+            P(void *self, const void *ctx, size_t size), P(self, ctx, size))
+OPUS_MEMBER("_ZNK2nn5codec19HardwareOpusDecoder13GetSampleRateEv", "_ZNK2nn5codec11OpusDecoder13GetSampleRateEv", int, h_codec_HwOpusMemRate, P(const void *self), P(self))
+OPUS_MEMBER("_ZNK2nn5codec19HardwareOpusDecoder15GetChannelCountEv", "_ZNK2nn5codec11OpusDecoder15GetChannelCountEv", int, h_codec_HwOpusMemCh, P(const void *self), P(self))
+OPUS_MEMBER("_ZNK2nn5codec19HardwareOpusDecoder13IsInitializedEv", "_ZNK2nn5codec11OpusDecoder13IsInitializedEv", bool, h_codec_HwOpusMemInited, P(const void *self), P(self))
+#undef P
+#undef OPUS_MEMBER
 HLE_FORCE("_ZN2nn5codec36GetHardwareOpusDecoderWorkBufferSizeEiii", "hwopus service; work buffer computed for the software decoder", size_t, h_codec_HwOpusWorkSize, int rate, int ch, int option) {
     (void)option; size_t (*f)(int, int) = opus_fn("_ZN2nn5codec28GetOpusDecoderWorkBufferSizeEii"); return f(rate, ch);
 }
