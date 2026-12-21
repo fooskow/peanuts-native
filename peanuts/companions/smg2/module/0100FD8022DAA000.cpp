@@ -586,9 +586,33 @@ void UpdateMap(Instance* in, const EdenDsmodHostApi* host, const Live& l, int ki
     host->publish_i64(host->userdata, "sm2.map_on", in->map_on);
 }
 
+// What the page binds, published again on every sample: the runtime clears its snapshot of published values each tick (mod_runtime.cpp), so a value
+// published only on the ticks that do work is gone on the others, and its widgets with it: the page, the map and the counters blinked out 14 ticks in
+// 15 (1.1.2 on the Thor). The keys stay the same, so no image is drawn again
+void Republish(Instance* in, const EdenDsmodHostApi* host) {
+    if (!in->told && !in->version) return;   // nothing drawn yet
+    char key[64];
+    std::snprintf(key, sizeof key, "module:sm2:p:%d", in->version);
+    host->publish_text(host->userdata, "sm2.page", key);
+    std::snprintf(key, sizeof key, "module:sm2:c:%d", in->counters_version);
+    host->publish_text(host->userdata, "sm2.counters", key);
+    host->publish_i64(host->userdata, "sm2.counters_on", in->last.kind != 0);
+    if (in->map_version) {
+        std::snprintf(key, sizeof key, "module:sm2:m:%d", in->map_version);
+        host->publish_text(host->userdata, "sm2.map", key);
+    }
+    host->publish_i64(host->userdata, "sm2.map_on", in->map_on);
+    host->publish_i64(host->userdata, "sm2.ready", 1);
+}
+
+void SampleWork(Instance* in, const EdenDsmodHostApi* host);
 void Sample(void* p, const EdenDsmodHostApi* host) {
     auto* in = static_cast<Instance*>(p);
-    try {
+    try { SampleWork(in, host); } catch (...) {}
+    try { Republish(in, host); } catch (...) {}
+}
+void SampleWork(Instance* in, const EdenDsmodHostApi* host) {
+    {
         in->ticks++;
         // the map follows Mario 15 times a second while in a galaxy; the rest 4 times a second
         const bool full = in->ticks % 15 == 1, map_tick = in->ticks % 4 == 1 && in->last.kind == 1;
@@ -644,7 +668,6 @@ void Sample(void* p, const EdenDsmodHostApi* host) {
         host->publish_i64(host->userdata, "sm2.counters_on", pg.kind != 0);
         host->publish_i64(host->userdata, "sm2.ready", 1);
         in->told = true;
-    } catch (...) {
     }
 }
 
