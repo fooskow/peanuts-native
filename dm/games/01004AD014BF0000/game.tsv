@@ -41,6 +41,21 @@ mem_used	0x6000000
 # PEANUTS: Adreno rounds the G-buffer flags constant 66.5 / 255 up: README.md, What it needs
 unorm_tie_rtne	on
 
+# ---- Frame rate and power ----
+# The game paces itself at 30 fps, as on the Switch (README.md, Tested on: 30.4 fps median on the AYN Thor), and Hedgehog Engine 2 steps by the time that passed. fps_limit 30
+# holds it there and makes 30 the active cap, so the GPU floor aims at the 33.3 ms period (vka_dev.c vka_cap_period_clamp) instead of 16.7 ms: README.md, Power
+fps_limit	30
+# Handheld by default (docked stays a choice): the game renders fewer pixels in handheld mode, which is most of the GPU's work in the open zone
+screen_mode	always	Docked renders more pixels: sharper, but the phone runs hotter.
+option	DM_VK_GPU_FLOOR_AUTO	Adaptive GPU clock	The GPU clock follows what each frame needs instead of staying at the top. Cooler and longer battery, turn off if frames drop	live
+# a frame limit above 30, if the player picks one, holds 30 while Android reports a severe thermal status
+thermal_cap	1
+
+# ---- Replay defaults ----
+# the newest default gates (peanuts-docs/development/development.md, Default gates): epoch 3 (DM_VK_IMG_GPU_ONCE, DM_VK_REUP_SAME, DM_VK_UB_INC: less CPU work per frame).
+# The runs in README.md were at baseline 0; not yet run on a device at 3 (README.md, Open)
+baseline	3
+
 # ---- Shader split ----
 shader_groups	/raw/=raw
 shader_note	Sonic Frontiers shaders (provisional profile)

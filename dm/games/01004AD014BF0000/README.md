@@ -20,6 +20,8 @@ Provisional. On an AYN Thor the game builds on the phone, boots and plays at its
 |---|---|---|
 | `v458752` | 1.4.1 | `d7a05d106ff46fc0c09605c54dc8fbbd` |
 
+The base game's `main` is `432d4198d8c563c5e5c2f669410ea643` (not registered); `sdk` is `357efc198e728cb5d55265aff304f03c` in both.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -40,8 +42,21 @@ The split gave 6,587 shaders (4,413 pixel, 1,775 vertex, 399 compute; 4,273 from
 
 Both splits were run with the current `shader_split.py`: their tables (`shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `pso_pairs.tsv`) match each other and this profile's, byte for byte, and `shader_files.tsv` (the one RomFS file with shaders) is the full split's. The phone's Prepare on the Thor reported the same (`targeted split: its tables are the profile's, byte for byte`).
 
+## Power
+
+The rows that keep the phone cool, as in the fork's other profiles (Spyro Reignited Trilogy, Crash Bandicoot 4):
+
+- `fps_limit 30`: the game's own rate. It makes 30 the active cap, so the adaptive GPU floor (`DM_VK_GPU_FLOOR_AUTO`, the host's default on the AYN Thor with Turnip) aims at a 33.3 ms frame instead of 16.7 ms and holds lower clocks when a frame has time to spare (`vka_dev.c` `vka_cap_period_clamp`).
+- `screen_mode always`: handheld by default; docked stays a choice in the launcher.
+- `option DM_VK_GPU_FLOOR_AUTO`: the player can turn the adaptive clock off in Game settings > Game options if frames drop.
+- `thermal_cap 1`: a limit above 30, if the player picks one, holds 30 while Android reports a severe thermal status.
+- `baseline 3`: the newest default gates, which cut CPU work per frame.
+
+None of these is measured on this game yet (Open). Checked off the device, on the fork's dump of 1.4.1 (`main` `d7a05d106ff46fc0c09605c54dc8fbbd`, read in place from the NSPs): the full split (1,871 files) and the targeted split (1 file, 3.7 s) both give this profile's tables byte for byte; all 6,587 shaders translate to 12,163 Vulkan modules, every one valid for `spirv-val --target-env vulkan1.3`; `main` and `sdk` rewrite for Android.
+
 ## Open
 
+- The power rows above on the device: temperature, GPU clock and frame times, Adaptive GPU clock on against off, handheld against docked; and `baseline 3` (the runs above were at 0).
 - Turnip T30 hangs the GPU in the open zone, four runs of four (frames 13,685 to 29,685). Each time it stops in compute shader `a0bcb141d5c829ec` (groups 512,1,1) and the kernel reports `gpu timeout`, with no page fault. Its inputs look complete and harmless, and three builds of the shader hang the same way. It looks like a T30 driver problem; use Turnip 27.0.0-R2.
 - Qualcomm's own driver leaves the open zone's terrain out. Not looked into.
 - Game speed against a stopwatch, and frame times at each cap the profile could offer.
