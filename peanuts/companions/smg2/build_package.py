@@ -6,7 +6,7 @@
 import hashlib, json, os, sys, zipfile
 
 TITLE = "0100FD8022DAA000"
-BUILD_IDS = ["4C4513D976582B4A7A766401A8EA6DBF00000000000000000000000000000000"]  # main of update 1.4.0
+BUILD_IDS = ["4C4513D976582B4A7A766401A8EA6DBF199E2769" + "0" * 24]  # main of update 1.4.0: its whole 20-byte id as the launcher hands it (PN_BUILD_ID), padded to 64
 here = os.path.dirname(os.path.abspath(__file__))
 lib, out = sys.argv[1], sys.argv[2]
 version = sys.argv[3] if len(sys.argv) > 3 else "1.0.0"

@@ -211,6 +211,7 @@ DM_PAD_MAP	developer	Input			text			both
 DM_PAD_MOTION	developer	Input			text			both						
 DM_PATCH_FRONT	developer	Game			text			both						
 DM_PATCH_VARIANT	developer	Game			text			both						
+DM_PHONE_GYRO_OFF	developer	Input			text			both						
 DM_PHONE_MOTION	internal	Input			text			both						Mac or iOS only
 DM_PRELOAD	internal	Diagnostics			text			both						Mac or iOS only
 DM_PRESENT_HZ	developer	Performance			text			both						
@@ -427,6 +428,7 @@ DM_VK_GS_CLAIM	developer	Graphics			text			both
 DM_VK_GS_FILL	developer	Graphics			text		1 with Qualcomm's driver, 0 with others	both						
 DM_VK_GS_SPV	internal	Diagnostics			text			both						test harness
 DM_VK_GUEST_FPCR	developer	Diagnostics			text			both						
+DM_VK_GUEST_NONUNIFORM	developer	Graphics			text			both						
 DM_VK_GUEST_SWITCH_MIN	developer	Graphics			text			both						
 DM_VK_GUEST_VIN_BYTES	developer	Diagnostics			text			both						
 DM_VK_GW_SORT_KEEP	developer	Graphics			text			both						

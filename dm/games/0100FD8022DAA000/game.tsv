@@ -38,6 +38,12 @@ fps_limit	60
 option	DM_VK_GUEST_SWITCH_MIN	Two-image swapchain	The game asks for two display images, as on the Switch, and stops at boot without this. Restart the game to apply.	restart
 # The game asks for 2 swapchain images and aborts at boot when the surface's minimum is above (Android 13's is 3): README.md, Android
 recommend	any	option.DM_VK_GUEST_SWITCH_MIN=on
+option	DM_VK_GUEST_NONUNIFORM	Per-vertex matrix blocks	The game's shaders pick a block of the Wii's matrices for each vertex; without this, Adreno uses one block for many vertices and characters turn into long spikes. Restart the game to apply.	restart
+# The Wii layer reads its matrices from an array of 4 uniform buffers picked per vertex, undecorated: spikes from every character on Adreno: README.md, Android
+recommend	any	option.DM_VK_GUEST_NONUNIFORM=on
+option	DM_PHONE_GYRO_OFF	Phone gyroscope off	The Star Pointer no longer follows the phone's tilt (a handheld in one piece cannot aim with it): point with the second screen's trackpad. Restart the game to apply.	restart
+# The pointer follows player 1's six-axis sensor, the phone's gyroscope on a phone: README.md, Android
+recommend	any	option.DM_PHONE_GYRO_OFF=on
 # handheld already (op_mode handheld above, for the touch-screen pointer): handheld renders fewer pixels than docked, the cooler of the two
 
 # ---- Replay defaults ----
