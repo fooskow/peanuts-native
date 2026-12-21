@@ -512,6 +512,7 @@ static _Atomic int g_rotation = 1;   // a phone held in landscape, its top to th
 void nxhost_motion_sens(float f) { dm_motion_sens(f); }
 void nxhost_motion_rotation(int r) { atomic_store(&g_rotation, r & 3); }
 static int env_off(const char *n) { const char *e = getenv(n); return e && !strcmp(e, "0"); }
+static int env_on(const char *n) { const char *e = getenv(n); return e && *e && strcmp(e, "0"); }   // PEANUTS (fork): DM_PHONE_GYRO_OFF=1, a profile option (an option can only say 1)
 
 // ---- A controller's own motion sensors (the launcher's PadMotion.java reads them): the six-axis sensor of the player the device has ----
 static int pad_motion_off(void) { static int off = -1; if (off < 0) off = env_off("DM_MOTION") || env_off("DM_PAD_MOTION"); return off; }
@@ -536,13 +537,13 @@ static void *motion_thread(void *arg) {
     ASensorManager *m = ASensorManager_getInstanceForPackage("dev.nxnative.host");
     const ASensor *acc = m ? ASensorManager_getDefaultSensor(m, ASENSOR_TYPE_ACCELEROMETER) : NULL, *gyr = m ? ASensorManager_getDefaultSensor(m, ASENSOR_TYPE_GYROSCOPE) : NULL;
     ASensorEventQueue *q = m ? ASensorManager_createEventQueue(m, lp, 1, NULL, NULL) : NULL;
-    int gyro = gyr && !env_off("DM_MOTION") && !env_off("DM_PHONE_MOTION");
+    int gyro = gyr && !env_off("DM_MOTION") && !env_off("DM_PHONE_MOTION") && !env_on("DM_PHONE_GYRO_OFF");
     if (!q || !acc) { LOG("[RED] input: no accelerometer (sensor manager %p): no phone motion", (void *)m); atomic_store(&g_mo_run, 0); }
     else {
         // PEANUTS: 200 Hz, the console's own six-axis rate and the most Android gives without the high-sampling-rate permission (was 100 Hz): a sample per entry of the history a game reads
         ASensorEventQueue_registerSensor(q, acc, 5000, 0);
         if (gyro) ASensorEventQueue_registerSensor(q, gyr, 5000, 0);
-        LOG("input: phone sensors on: accelerometer for shakes%s", gyro ? ", gyroscope as player 1's six-axis sensor" : gyr ? " (gyroscope off by DM_MOTION / DM_PHONE_MOTION)" : " (no gyroscope)");
+        LOG("input: phone sensors on: accelerometer for shakes%s", gyro ? ", gyroscope as player 1's six-axis sensor" : gyr ? " (gyroscope off by DM_MOTION / DM_PHONE_MOTION / DM_PHONE_GYRO_OFF)" : " (no gyroscope)");
     }
     nxin_shake sh = {0}; const char *e = getenv("DM_SHAKE_G"); sh.thr = e && atof(e) > 0 ? (float)atof(e) : 1.5f;
     float a[3] = {0, 0, 9.80665f}; int have_a = 0;

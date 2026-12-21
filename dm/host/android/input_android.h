@@ -52,7 +52,7 @@ NXHOST_API int nxhost_touch_controls_set(const nxhost_touch_control *c, int n);
 
 // ---- Motion ----
 // The phone's gyro and accelerometer through ASensorManager, at 100 Hz, as player 1's six-axis sensor, and phone shakes as DM_BTN_SHAKE. Start in onResume, stop in onPause.
-// DM_MOTION=0 or DM_PHONE_MOTION=0 leave the gyro off; DM_SHAKE_G sets the shake threshold (1.5 G)
+// DM_MOTION=0, DM_PHONE_MOTION=0 or DM_PHONE_GYRO_OFF=1 (a profile option) leave the gyro off; DM_SHAKE_G sets the shake threshold (1.5 G)
 NXHOST_API bool nxhost_motion_start(void);
 NXHOST_API void nxhost_motion_stop(void);
 NXHOST_API void nxhost_motion_sens(float factor);   // the in-game panel's Motion sensitivity, live (1 = the real turn)
