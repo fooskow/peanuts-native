@@ -13,8 +13,8 @@ app_category	public.app-category.games
 
 # ---- Versions ----
 # the base game and update 1.0.1. The update changes main only (subsdk0 and sdk keep their build IDs) and the RomFS: pakchunk0 and pakchunk1 cooked again, a new pakchunk2,
-# 56,353 game shaders in its archive against the base game's 31,625. The shader tables are the union of both (shader_split.py: rows of shaders only 1.0.1 has carry /v65536/),
-# so a dump of either version packs from this profile; 1.0.1 is the one played (package)
+# 56,353 game shaders in its archive against the base game's 31,625. The shader tables are 1.0.1's (a phone's split of the update matches them byte for byte); every shader
+# the base game has is among them, and shader_optional.tsv lists the keys only 1.0.1 has, so a dump of the base game alone still packs. 1.0.1 is the one played (package)
 build	v0	1.0.0	main=a7a9245accf3d726286c5f4292f49785	subsdk0=b2bfdeddd143de2d821031fe668d097b	sdk=e29be8ad6778527aa248310d0c71a8a5
 build	v65536	1.0.1	main=d2775fafcf4835cbd8f3742fed923e8b	subsdk0=b2bfdeddd143de2d821031fe668d097b	sdk=e29be8ad6778527aa248310d0c71a8a5
 package	v65536
