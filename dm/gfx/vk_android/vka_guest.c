@@ -379,9 +379,21 @@ static VkResult guest_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkPhysicalDevice
     GSurf *g = surf_of(s); VkResult r = VK_ERROR_SURFACE_LOST_KHR;
     if (g && surf_window(g) && vka_guest_begin_wsi(g->epoch)) { r = real_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d, g->real, out); vka_guest_end_wsi(); }
     pthread_mutex_unlock(&present_mu);
-    if (r == VK_SUCCESS && out->minImageCount > 3) {
-        static int told; if (!told++) VLOG("guest surface caps for the guest: images from 3 (Android %u)", out->minImageCount);
-        out->minImageCount = 3;
+    // DM_VK_GUEST_SWITCH_MIN=1 (a profile option, read once): a minimum of at most 2, as the Switch's VI surface says. Super Mario Galaxy 2 asks for
+    // 2 images whatever the surface says, checks the ask against the surface's minimum itself (main+0x6e3c84) and aborts at boot when it is above
+    // (a trap word, main+0x5c0ac0, through its fatal-report hook main+0x12d00). Off: at most 3, as above
+    static int switch_min = -1;
+    if (switch_min < 0) { const char *e = getenv("DM_VK_GUEST_SWITCH_MIN"); switch_min = e && *e && *e != '0'; }
+    const uint32_t cap = switch_min ? 2 : 3;
+    if (r == VK_SUCCESS && out->minImageCount > cap) {
+        static int told; if (!told++) VLOG("guest surface caps for the guest: images from %u (Android %u)", cap, out->minImageCount);
+        out->minImageCount = cap;
+    }
+    // ... and, as the VI surface, opaque composition (the game checks its OPAQUE ask the same way; swap_window gives Android INHERIT where it lacks it)
+    if (r == VK_SUCCESS && switch_min) out->supportedCompositeAlpha |= VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+    if (r == VK_SUCCESS) {
+        static int told; if (told++ < 2) VLOG("guest surface caps for the guest: %ux%u, images %u..%u, transform 0x%x (supported 0x%x), alpha 0x%x, usage 0x%x", out->currentExtent.width,
+             out->currentExtent.height, out->minImageCount, out->maxImageCount, out->currentTransform, out->supportedTransforms, out->supportedCompositeAlpha, out->supportedUsageFlags);
     }
     return r;
 }

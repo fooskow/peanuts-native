@@ -1615,6 +1615,12 @@ A game that renders with Vulkan (a profile's `guest_vulkan` or `guest_spirv` row
 - **Cause:** the game presents on a queue of Turnip's second family, which has only the sparse binding flag. Commands submitted there do not run.
 - **Fix:** the host's present copy goes on a queue the game took from a graphics family, and every submission and queue wait holds a lock for its queue (`fp_vkQueueSubmit`), since the game may submit to that queue from another thread.
 
+### A guest that checks its image count against the surface (guest Vulkan, Android)
+
+- **Symptom:** Super Mario Galaxy 2 stops at boot with SIGILL in its own code right after `guest vkCreateViSurfaceNN`, before any swapchain line.
+- **Cause:** the game asks for 2 images and checks the ask against the surface's minimum itself, aborting when it is above; Android's surface says 3 (the host's cap above).
+- **Fix:** `DM_VK_GUEST_SWITCH_MIN=1` (a profile option, read once) tells the guest a minimum of at most 2, as the Switch's VI surface does; off, the cap stays 3, so games checked with it (Hades) keep their count. `guest surface caps for the guest: …` logs what the guest is told. [Super Mario Galaxy 2](../../dm/games/0100FD8022DAA000/README.md#android-the-fork).
+
 ### The window went away under a guest swapchain (Android)
 
 - **Symptom:** after the screen goes off and on, or Home and back, the game crashes in `libvulkan_freedreno.so` (`CRASH sig=11` right after `graphics resumed`).
