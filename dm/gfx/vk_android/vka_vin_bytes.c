@@ -11,7 +11,7 @@ enum {
     OpTypeFloat = 22, OpTypeVector = 23, OpTypePointer = 32, OpConstant = 43, OpFunction = 54, OpVariable = 59, OpLoad = 61, OpStore = 62,
     OpDecorate = 71, OpMemberDecorate = 72, OpCompositeConstruct = 80, OpCompositeExtract = 81, OpConvertSToF = 111, OpConvertUToF = 112,
     OpBitcast = 124, OpFMul = 133, OpSelect = 169, OpFOrdLessThan = 184, OpShiftRightArithmetic = 195, OpShiftLeftLogical = 196,
-    OpBitwiseOr = 197, OpLabel = 248, OpNoLine = 317, OpDecorateId = 332, OpDecorateString = 5632,
+    OpBitwiseOr = 197, OpLabel = 248, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpNoLine = 317, OpDecorateId = 332, OpDecorateString = 5632,
 };
 enum { SCInput = 1, SCPrivate = 6, DecLocation = 30, DecComponent = 31, GLSLFMax = 40, GLSLUnpackHalf2x16 = 62 };
 
@@ -104,6 +104,18 @@ uint32_t *vka_vin_bytes_rewrite(const uint32_t *w, size_t nw, const vka_vin_conv
     if (!nuse) { snprintf(err, errn, "no conversion's location is read"); goto none; }
     // ---- new ids
     uint32_t nb = bound;
+    // access chains into a converted variable (a component of it) point to Private now: their result types too. chain_of[id]: 1 for a chain's result
+    // into a converted variable; ac_ty[k] the original result pointer types and ac_new[k] their Private twins
+    uint32_t ac_ty[32], ac_new[32], ac_elem[32]; int nac = 0;
+    for (size_t i = first_fn; i < nw;) {
+        uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *a = w + i + 1;
+        if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && a[2] < bound && var_conv[a[2]] && a[1] < bound && a[0] < bound) {
+            var_conv[a[1]] = var_conv[a[2]] | 0x80000000u;   // a chain's result: its uses follow the variable's
+            int k = 0; while (k < nac && ac_ty[k] != a[0]) k++;
+            if (k == nac) { if (nac == 32) FAIL("too many access chain types"); ac_ty[nac] = a[0]; ac_elem[nac] = ptr_ty[a[0]]; ac_new[nac] = nb++; nac++; }
+        }
+        i += len;
+    }
     uint32_t mk_bool = 0, mk_u32 = 0, mk_i32 = 0, mk_f32 = 0, mk_v2f = 0, mk_uv2 = 0, mk_uv4 = 0, mk_glsl = 0;
     if (!t_bool) t_bool = mk_bool = nb++;
     if (!t_u32) t_u32 = mk_u32 = nb++;
@@ -153,6 +165,7 @@ uint32_t *vka_vin_bytes_rewrite(const uint32_t *w, size_t nw, const vka_vin_conv
             if (mk_v2f) INS(&o, OpTypeVector, mk_v2f, t_f32, 2);
             if (mk_uv2) INS(&o, OpTypeVector, mk_uv2, t_u32, 2);
             if (mk_uv4) INS(&o, OpTypeVector, mk_uv4, t_u32, 4);
+            for (int k = 0; k < nac; k++) INS(&o, OpTypePointer, ac_new[k], SCPrivate, ac_elem[k]);
             INS(&o, OpTypePointer, p_in_u1, SCInput, t_u32);
             if (t_uv2) INS(&o, OpTypePointer, p_in_uv2, SCInput, t_uv2);
             if (t_uv4) INS(&o, OpTypePointer, p_in_uv4, SCInput, t_uv4);
@@ -247,6 +260,11 @@ uint32_t *vka_vin_bytes_rewrite(const uint32_t *w, size_t nw, const vka_vin_conv
                 }
                 INS(&o, OpStore, cv[k].var, res);
             }
+        }
+        if ((op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 4 && i >= first_fn && a[1] < bound && (var_conv[a[1]] & 0x80000000u)) {
+            uint32_t rt = a[0]; for (int k = 0; k < nac; k++) if (ac_ty[k] == a[0]) rt = ac_new[k];
+            put(&o, w[i]); put(&o, rt); for (size_t k = 2; k < len; k++) put(&o, w[i + k]);
+            i += len; continue;
         }
         if (entry_state == 1 && op == OpLabel) { for (size_t k = 0; k < len; k++) put(&o, w[i + k]); entry_state = 2; i += len; continue; }
         for (size_t k = 0; k < len; k++) put(&o, w[i + k]);
